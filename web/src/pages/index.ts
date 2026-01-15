@@ -1,0 +1,17 @@
+export { default as LoginPage } from './LoginPage';
+export { default as DashboardPage } from './DashboardPage';
+export { default as HotelsPage } from './HotelsPage';
+export { default as BookingsPage } from './BookingsPage';
+export { default as CustomersPage } from './CustomersPage';
+export { default as RoomsPage } from './RoomsPage';
+export { default as RoomTypesPage } from './RoomTypesPage';
+export { default as RoomRatesPage } from './RoomRatesPage';
+export { default as ServicesPage } from './ServicesPage';
+export { default as FaqsPage } from './FaqsPage';
+export { default as OaChannelsPage } from './OaChannelsPage';
+export { default as AuditLogsPage } from './AuditLogsPage';
+export { default as SystemPage } from './SystemPage';
+export { default as SyncPage } from './SyncPage';
+export { default as UsersPage } from './UsersPage';
+export { default as ReportsPage } from './ReportsPage';
+export { default as UnauthorizedPage } from './UnauthorizedPage';
