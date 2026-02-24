@@ -178,7 +178,7 @@ export const bookingsApi = {
     return { data: response.data.data };
   },
 
-  async paymentCompleted(id: number, payload: PaymentCompletedPayload = {}): Promise<{ data: Booking }> {
+  async paymentCompleted(id: number, payload: PaymentCompletedPayload): Promise<{ data: Booking }> {
     const response = await apiClient.post<EbotApiResponse<Booking>>(`/bookings/${id}/payment-completed`, payload);
     return { data: response.data.data };
   },

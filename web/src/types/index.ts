@@ -373,23 +373,32 @@ export interface FAQ {
   dateUpd: string | null;
 }
 
-// Audit log types
+// Audit log types - matches eBot AuditLogResponseDto
 export interface AuditLog {
   id: number;
-  user?: {
-    id: number;
-    name: string;
-    email: string;
-  };
+  actorType: string;
+  actorId: string | null;
+  actorName: string | null;
   action: string;
-  entity: string;
-  entityId?: number;
-  before?: Record<string, unknown>;
-  after?: Record<string, unknown>;
-  meta?: Record<string, unknown>;
-  ip?: string;
-  userAgent?: string;
-  createdAt: string;
+  entityType: string;
+  entityId: string | null;
+  hotelId: number | null;
+  channel: string | null;
+  channelUid: string | null;
+  oldValue: Record<string, unknown> | null;
+  newValue: Record<string, unknown> | null;
+  metadata: Record<string, unknown> | null;
+  requestId: string | null;
+  ipAddress: string | null;
+  status: string;
+  errorMessage: string | null;
+  createdAt: string | null;
+}
+
+export interface AuditLogStats {
+  action: string;
+  entityType: string;
+  count: number;
 }
 
 // System types

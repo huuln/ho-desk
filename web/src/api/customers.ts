@@ -35,7 +35,7 @@ export interface CustomerFilters {
   page?: number;
   limit?: number;
   search?: string;
-  hotelId?: number; // Filter by hotel (source_pms_id)
+  hotelId?: number; // Filter by eBot hotel ID (hotels.id)
   customerCode?: string;
   firstname?: string;
   lastname?: string;
@@ -64,7 +64,7 @@ export const customersApi = {
     if (filters.page) params.append('page', String(filters.page));
     if (filters.limit) params.append('limit', String(filters.limit));
 
-    // Hotel filter - uses source_pms_id in eBot
+    // Hotel filter - uses eBot hotel ID (hotels.id -> ebot_hotel_id in customers)
     if (filters.hotelId) params.append('hotelId', String(filters.hotelId));
 
     // Filter params - use eBot camelCase params

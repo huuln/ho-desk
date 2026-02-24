@@ -9,6 +9,7 @@ import { AuthProvider } from './contexts/AuthContext';
 import { HotelProvider } from './contexts/HotelContext';
 import { ProtectedRoute } from './components/common';
 import MainLayout from './components/layout/MainLayout';
+import { darkTheme } from './theme/designSystem';
 
 // Import i18n configuration (must be imported before using translations)
 import './i18n';
@@ -24,9 +25,13 @@ import {
   ServicesPage,
   FaqsPage,
   OaChannelsPage,
+  ChatLeadsPage,
+  FaceUploadsPage,
+  HawkwiseFailedRegistrationsPage,
   AuditLogsPage,
   SystemPage,
   SyncPage,
+  HocSyncPage,
   UsersPage,
   ReportsPage,
   UnauthorizedPage,
@@ -48,12 +53,7 @@ const AppContent: React.FC = () => {
   return (
     <ConfigProvider
       locale={antdLocale}
-      theme={{
-        token: {
-          colorPrimary: '#1890ff',
-          borderRadius: 6,
-        },
-      }}
+      theme={darkTheme}
     >
       <AntdApp>
           <BrowserRouter>
@@ -121,22 +121,34 @@ const AppContent: React.FC = () => {
                       <OaChannelsPage />
                     </ProtectedRoute>
                   } />
+                  <Route path="/chat-leads" element={
+                    <ProtectedRoute permission="chat_leads.read">
+                      <ChatLeadsPage />
+                    </ProtectedRoute>
+                  } />
+                  <Route path="/face-uploads" element={
+                    <ProtectedRoute permission="face_uploads.read">
+                      <FaceUploadsPage />
+                    </ProtectedRoute>
+                  } />
+                  <Route path="/hawkwise/failed-registrations" element={
+                    <ProtectedRoute permission="face_uploads.read">
+                      <HawkwiseFailedRegistrationsPage />
+                    </ProtectedRoute>
+                  } />
                   <Route path="/reports" element={
                     <ProtectedRoute permission="reports.read">
                       <ReportsPage />
                     </ProtectedRoute>
                   } />
-                  <Route path="/audit-logs" element={
-                    <ProtectedRoute permission="audit.read">
-                      <AuditLogsPage />
-                    </ProtectedRoute>
-                  } />
+                  <Route path="/audit-logs" element={<AuditLogsPage />} />
                   <Route path="/system" element={
                     <ProtectedRoute permission="system.manage">
                       <SystemPage />
                     </ProtectedRoute>
                   } />
                   <Route path="/sync" element={<SyncPage />} />
+                  <Route path="/hoc-sync" element={<HocSyncPage />} />
                   <Route path="/users" element={
                     <ProtectedRoute permission="users.read">
                       <UsersPage />

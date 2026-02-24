@@ -10,6 +10,8 @@ import {
   ShopOutlined,
   QuestionCircleOutlined,
   MessageOutlined,
+  ContactsOutlined,
+  ScanOutlined,
   SettingOutlined,
   AuditOutlined,
   LogoutOutlined,
@@ -89,7 +91,7 @@ const MainLayout: React.FC = () => {
     {
       key: '/room-rates',
       icon: <DollarOutlined />,
-      label: <Link to="/room-rates">{t('reports.revenue')}</Link>,
+      label: <Link to="/room-rates">{t('menu.roomRates')}</Link>,
       permission: 'room_rates.read',
     },
     {
@@ -111,17 +113,30 @@ const MainLayout: React.FC = () => {
       permission: 'oa_channels.read',
     },
     {
+      key: '/chat-leads',
+      icon: <ContactsOutlined />,
+      label: <Link to="/chat-leads">{t('menu.chatLeads')}</Link>,
+      permission: 'chat_leads.read',
+    },
+    {
+      key: '/hawkwise/failed-registrations',
+      icon: <ScanOutlined />,
+      label: <Link to="/hawkwise/failed-registrations">{t('menu.hawkwiseFailedRegistrations')}</Link>,
+      permission: 'face_uploads.read',
+    },
+    {
       key: '/reports',
       icon: <BarChartOutlined />,
       label: <Link to="/reports">{t('menu.reports')}</Link>,
       permission: 'reports.read',
     },
-    {
+    // Audit Logs - only super_admin can see
+    ...(isSuperAdmin ? [{
       key: '/audit-logs',
       icon: <AuditOutlined />,
       label: <Link to="/audit-logs">{t('menu.auditLogs')}</Link>,
-      permission: 'audit.read',
-    },
+      permission: 'dashboard.view',
+    }] : []),
     {
       key: '/system',
       icon: <SettingOutlined />,
@@ -132,13 +147,19 @@ const MainLayout: React.FC = () => {
     ...(canSync ? [{
       key: '/sync',
       icon: <CloudSyncOutlined />,
-      label: <Link to="/sync">Sync Data</Link>,
+      label: <Link to="/sync">{t('menu.syncData')}</Link>,
+      permission: 'dashboard.view',
+    }] : []),
+    ...(isSuperAdmin ? [{
+      key: '/hoc-sync',
+      icon: <CloudSyncOutlined />,
+      label: <Link to="/hoc-sync">{t('menu.hocSync')}</Link>,
       permission: 'dashboard.view',
     }] : []),
     {
       key: '/users',
       icon: <TeamOutlined />,
-      label: <Link to="/users">Users</Link>,
+      label: <Link to="/users">{t('menu.users')}</Link>,
       permission: 'users.read',
     },
   ].filter(item => hasPermission(item.permission));

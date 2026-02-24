@@ -1,19 +1,23 @@
 import apiClient from './client';
-import { ApiResponse, AuditLog, PaginatedData } from '../types';
+import { ApiResponse, AuditLog, AuditLogStats, PaginatedData } from '../types';
 
 export interface AuditLogFilters {
   page?: number;
   limit?: number;
-  entity?: string;
+  hotelId?: number;
   action?: string;
-  userId?: number;
+  entityType?: string;
+  entityId?: string;
+  actorType?: string;
+  actorId?: string;
+  channel?: string;
+  status?: string;
+  requestId?: string;
   dateFrom?: string;
   dateTo?: string;
-}
-
-export interface AuditFiltersResponse {
-  entities: string[];
-  actions: string[];
+  search?: string;
+  sortBy?: string;
+  sortOrder?: 'asc' | 'desc';
 }
 
 export const auditLogsApi = {
@@ -24,17 +28,30 @@ export const auditLogsApi = {
         params.append(key, String(value));
       }
     });
-    const response = await apiClient.get<ApiResponse<PaginatedData<AuditLog>>>(`/admin/audit-logs?${params}`);
-    return response.data;
+    // API returns { data: AuditLog[], pagination: { totalItems, page, limit, ... } }
+    // Transform to PaginatedData format expected by frontend
+    const response = await apiClient.get<any>(`/audit-logs?${params}`);
+    const raw = response.data;
+    return {
+      success: raw.success,
+      data: {
+        items: raw.data || [],
+        total: raw.pagination?.totalItems || 0,
+        page: raw.pagination?.page || 1,
+        limit: raw.pagination?.limit || 20,
+      },
+      meta: raw.meta,
+    };
   },
 
   async get(id: number): Promise<ApiResponse<AuditLog>> {
-    const response = await apiClient.get<ApiResponse<AuditLog>>(`/admin/audit-logs/${id}`);
+    const response = await apiClient.get<ApiResponse<AuditLog>>(`/audit-logs/${id}`);
     return response.data;
   },
 
-  async getFilters(): Promise<ApiResponse<AuditFiltersResponse>> {
-    const response = await apiClient.get<ApiResponse<AuditFiltersResponse>>('/admin/audit-logs/filters');
+  async getStats(hotelId?: number): Promise<ApiResponse<AuditLogStats[]>> {
+    const params = hotelId ? `?hotelId=${hotelId}` : '';
+    const response = await apiClient.get<ApiResponse<AuditLogStats[]>>(`/audit-logs/stats${params}`);
     return response.data;
   },
 };

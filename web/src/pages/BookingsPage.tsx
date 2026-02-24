@@ -1,13 +1,14 @@
 import React, { useState, useMemo, useCallback } from 'react';
 import { Table, Space, Button, Modal, Form, Input, Select, DatePicker, message, Card, Descriptions, Tabs, Spin, Tag, Empty, Statistic, Row, Col, Segmented, Tooltip, Divider, notification, Badge } from 'antd';
-import { EyeOutlined, StopOutlined, LoginOutlined, LogoutOutlined, ShoppingCartOutlined, HomeOutlined, DollarOutlined, UserOutlined, PhoneOutlined, MailOutlined, UnorderedListOutlined, CalendarOutlined, LeftOutlined, RightOutlined, DeleteOutlined, UndoOutlined, PlusOutlined, MinusCircleOutlined, WifiOutlined, DisconnectOutlined, EditOutlined, ExclamationCircleOutlined } from '@ant-design/icons';
+import { EyeOutlined, StopOutlined, LoginOutlined, LogoutOutlined, ShoppingCartOutlined, HomeOutlined, DollarOutlined, UserOutlined, PhoneOutlined, MailOutlined, UnorderedListOutlined, CalendarOutlined, LeftOutlined, RightOutlined, DeleteOutlined, UndoOutlined, PlusOutlined, MinusCircleOutlined, WifiOutlined, DisconnectOutlined, EditOutlined, ExclamationCircleOutlined, CameraOutlined, CheckCircleOutlined, CloseCircleOutlined, SyncOutlined } from '@ant-design/icons';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import dayjs, { Dayjs } from 'dayjs';
 import { bookingsApi, BookingFilters, CheckInPayload, CheckOutPayload, CancelPayload, PaymentCompletedPayload, AddBookingServicePayload, UpdateBookingServicePayload } from '../api/bookings';
 import { roomsApi } from '../api/rooms';
 import { servicesApi } from '../api/services';
-import { Booking, BookingService, BookingRoom, BookingPayment, BookingCustomer, Service } from '../types';
+import { faceUploadsApi, FaceUpload } from '../api/faceUploads';
+import { Booking, BookingService, BookingRoom, BookingPayment, BookingCustomer } from '../types';
 import { useHotel } from '../contexts/HotelContext';
 import { useAuth } from '../contexts/AuthContext';
 import { PageHeader, StatusBadge } from '../components/common';
@@ -546,9 +547,9 @@ const BookingServicesTab: React.FC<{ bookingId: number; currency: string; hotelI
                 <Select.Option key={service.id} value={service.id}>
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <span>{service.serviceName}</span>
-                    {service.defaultPrice && (
+                    {service.basePrice && (
                       <span style={{ color: '#888' }}>
-                        {parseFloat(service.defaultPrice).toLocaleString()} {currency}
+                        {parseFloat(service.basePrice).toLocaleString()} {currency}
                       </span>
                     )}
                   </div>
@@ -1009,6 +1010,111 @@ const BookingPaymentsTab: React.FC<{ bookingId: number; currency: string }> = ({
           </Table.Summary>
         )}
       />
+    </div>
+  );
+};
+
+// Component hiển thị ảnh khuôn mặt của booking
+const BookingFaceUploadsTab: React.FC<{ bookingReference: string }> = ({ bookingReference }) => {
+  const { t } = useTranslation();
+
+  const { data: faceUploadsData, isLoading } = useQuery({
+    queryKey: ['bookingFaceUploads', bookingReference],
+    queryFn: () => faceUploadsApi.getByBooking(bookingReference),
+    enabled: !!bookingReference,
+  });
+
+  const faceUploads = faceUploadsData?.data || [];
+
+  const getStatusColor = (status: string) => {
+    const colors: Record<string, string> = {
+      pending: 'orange',
+      matched: 'green',
+      not_matched: 'red',
+      error: 'red',
+    };
+    return colors[status] || 'default';
+  };
+
+  const getStatusIcon = (status: string) => {
+    switch (status) {
+      case 'matched':
+        return <CheckCircleOutlined style={{ color: '#52c41a' }} />;
+      case 'pending':
+        return <SyncOutlined spin style={{ color: '#faad14' }} />;
+      case 'not_matched':
+      case 'error':
+        return <CloseCircleOutlined style={{ color: '#ff4d4f' }} />;
+      default:
+        return null;
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <div style={{ textAlign: 'center', padding: 40 }}>
+        <Spin tip={t('common.loading')} />
+      </div>
+    );
+  }
+
+  if (faceUploads.length === 0) {
+    return <Empty description={t('faceUploads.noUploadsDesc')} />;
+  }
+
+  return (
+    <div>
+      <Row gutter={[16, 16]}>
+        {faceUploads.map((upload: FaceUpload) => (
+          <Col xs={24} sm={12} md={8} key={upload.id}>
+            <Card
+              size="small"
+              cover={
+                <div style={{
+                  height: 200,
+                  overflow: 'hidden',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: '#f5f5f5'
+                }}>
+                  <img
+                    alt="Face"
+                    src={upload.imageUrl || upload.imagePath}
+                    style={{
+                      maxWidth: '100%',
+                      maxHeight: '100%',
+                      objectFit: 'contain'
+                    }}
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIiB2aWV3Qm94PSIwIDAgMTAwIDEwMCI+PHJlY3QgZmlsbD0iI2YwZjBmMCIgd2lkdGg9IjEwMCIgaGVpZ2h0PSIxMDAiLz48dGV4dCBmaWxsPSIjOTk5IiBmb250LXNpemU9IjEyIiB4PSI1MCIgeT0iNTAiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGR5PSIuM2VtIj5ObyBJbWFnZTwvdGV4dD48L3N2Zz4=';
+                    }}
+                  />
+                </div>
+              }
+            >
+              <Card.Meta
+                title={
+                  <Space>
+                    {getStatusIcon(upload.matchStatus)}
+                    <Tag color={getStatusColor(upload.matchStatus)}>
+                      {t(`faceUploads.statuses.${upload.matchStatus}`) || upload.matchStatus}
+                    </Tag>
+                  </Space>
+                }
+                description={
+                  <div style={{ fontSize: 12 }}>
+                    <div>{t('faceUploads.uploadedAt')}: {dayjs(upload.createdAt).format('DD/MM/YYYY HH:mm')}</div>
+                    {upload.matchScore !== null && (
+                      <div>Score: {(upload.matchScore * 100).toFixed(1)}%</div>
+                    )}
+                  </div>
+                }
+              />
+            </Card>
+          </Col>
+        ))}
+      </Row>
     </div>
   );
 };
@@ -2222,7 +2328,7 @@ const BookingsPage: React.FC = () => {
                   <BookingServicesTab
                     bookingId={selectedBooking.id}
                     currency={selectedBooking.currency}
-                    hotelId={selectedHotelId}
+                    hotelId={selectedHotelId ?? undefined}
                     canEdit={canEdit && hasPermission('bookings.update')}
                   />
                 ),
@@ -2235,6 +2341,15 @@ const BookingsPage: React.FC = () => {
                   </span>
                 ),
                 children: <BookingPaymentsTab bookingId={selectedBooking.id} currency={selectedBooking.currency} />,
+              },
+              {
+                key: 'faceUploads',
+                label: (
+                  <span>
+                    <CameraOutlined /> {t('faceUploads.title')}
+                  </span>
+                ),
+                children: <BookingFaceUploadsTab bookingReference={selectedBooking.bookingReference} />,
               },
               {
                 key: 'raw',

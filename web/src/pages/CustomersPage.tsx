@@ -18,7 +18,7 @@ const CustomersPage: React.FC = () => {
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
   const [form] = Form.useForm();
   const [verifyForm] = Form.useForm();
-  const { getSelectedPmsHotelId, selectedHotelId } = useHotel();
+  const { selectedHotelId } = useHotel();
   const { hasPermission, canEditHotel } = useAuth();
   const { t } = useTranslation();
 
@@ -26,15 +26,12 @@ const CustomersPage: React.FC = () => {
   const canEdit = canEditHotel(selectedHotelId);
   const queryClient = useQueryClient();
 
-  // Get PMS hotel ID for filtering customers (customers use source_pms_id)
-  const pmsHotelId = getSelectedPmsHotelId();
-
-  // Filter customers by hotel (source_pms_id) when hotel is selected
+  // Filter customers by eBot hotel ID when hotel is selected
   const { data, isLoading } = useQuery({
-    queryKey: ['customers', pmsHotelId, filters],
+    queryKey: ['customers', selectedHotelId, filters],
     queryFn: () => customersApi.list({
       ...filters,
-      ...(pmsHotelId ? { hotelId: pmsHotelId } : {})
+      ...(selectedHotelId ? { hotelId: selectedHotelId } : {})
     }),
   });
 
