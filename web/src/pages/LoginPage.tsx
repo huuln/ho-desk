@@ -16,7 +16,7 @@ const DEMO_ACCOUNTS = [
   { email: 'admin@ebot.vn', password: 'password123', role: 'Super Admin', color: 'volcano', access: 'Hotels: 22, 27, 28' },
   { email: 'moc01@gmail.com.vn', password: 'elcom@123', role: 'User', color: 'purple', access: 'MOC Test' },
   { email: 'elcom@ebot.vn', password: 'password123', role: 'Hotel Manager', color: 'blue', access: 'Hotel: 22' },
-  { email: 'redsands@ebot.vn', password: 'password123', role: 'Hotel Manager', color: 'green', access: 'Hotel: 27' },
+  { email: 'redsands@ebot.vn', password: 'Redsands@123', role: 'Hotel Manager', color: 'green', access: 'Redsands Mũi Né' },
 ];
 
 interface LoginForm {

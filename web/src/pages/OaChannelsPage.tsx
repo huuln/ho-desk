@@ -1,6 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
-  Table,
   Space,
   Button,
   Modal,
@@ -17,6 +16,11 @@ import {
   Divider,
   InputNumber,
   Badge,
+  Row,
+  Col,
+  Statistic,
+  Tabs,
+  Spin,
 } from 'antd';
 import {
   EditOutlined,
@@ -27,6 +31,12 @@ import {
   DisconnectOutlined,
   StarOutlined,
   StarFilled,
+  AppstoreOutlined,
+  CheckCircleOutlined,
+  PauseCircleOutlined,
+  BankOutlined,
+  SearchOutlined,
+  ClockCircleOutlined,
 } from '@ant-design/icons';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -35,18 +45,17 @@ import { hotelsApi } from '../api';
 import { Hotel } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { PageHeader, EmptyState } from '../components/common';
-import type { ColumnsType } from 'antd/es/table';
 
 const { Text } = Typography;
 
-// Platform display configuration
-const platformConfig: Record<OaPlatform, { label: string; color: string }> = {
-  zalo: { label: 'Zalo', color: 'blue' },
-  facebook: { label: 'Facebook', color: 'geekblue' },
-  telegram: { label: 'Telegram', color: 'cyan' },
-  whatsapp: { label: 'WhatsApp', color: 'green' },
-  line: { label: 'LINE', color: 'lime' },
-  webchat: { label: 'Web Chat', color: 'purple' },
+// Platform display configuration with hex colors for border
+const platformConfig: Record<OaPlatform, { label: string; color: string; hex: string }> = {
+  zalo: { label: 'Zalo', color: 'blue', hex: '#1677ff' },
+  facebook: { label: 'Facebook', color: 'geekblue', hex: '#2f54eb' },
+  telegram: { label: 'Telegram', color: 'cyan', hex: '#13c2c2' },
+  whatsapp: { label: 'WhatsApp', color: 'green', hex: '#52c41a' },
+  line: { label: 'LINE', color: 'lime', hex: '#a0d911' },
+  webchat: { label: 'Web Chat', color: 'purple', hex: '#722ed1' },
 };
 
 const OaChannelsPage: React.FC = () => {
@@ -55,6 +64,8 @@ const OaChannelsPage: React.FC = () => {
   const [editingOa, setEditingOa] = useState<OaChannel | null>(null);
   const [selectedOa, setSelectedOa] = useState<OaChannelDetail | null>(null);
   const [isAttachModalOpen, setIsAttachModalOpen] = useState(false);
+  const [searchText, setSearchText] = useState('');
+  const [activeTab, setActiveTab] = useState('all');
   const [form] = Form.useForm();
   const [attachForm] = Form.useForm();
   const { hasPermission } = useAuth();
@@ -78,6 +89,81 @@ const OaChannelsPage: React.FC = () => {
     queryFn: () => oaChannelsApi.get(selectedOa!.id),
     enabled: !!selectedOa?.id,
   });
+
+  const oaChannels = data?.data.items || [];
+
+  // Compute stats
+  const stats = useMemo(() => {
+    const total = oaChannels.length;
+    const active = oaChannels.filter((oa) => oa.isActive).length;
+    const inactive = total - active;
+    const hotelsLinked = oaChannels.reduce((sum, oa) => sum + (oa.hotelsCount || 0), 0);
+    return { total, active, inactive, hotelsLinked };
+  }, [oaChannels]);
+
+  // Compute platform counts for tabs
+  const platformCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    oaChannels.forEach((oa) => {
+      counts[oa.platform] = (counts[oa.platform] || 0) + 1;
+    });
+    return counts;
+  }, [oaChannels]);
+
+  // Filter channels by search + tab
+  const filteredChannels = useMemo(() => {
+    let result = oaChannels;
+
+    // Filter by platform tab
+    if (activeTab !== 'all') {
+      result = result.filter((oa) => oa.platform === activeTab);
+    }
+
+    // Filter by search text
+    if (searchText.trim()) {
+      const search = searchText.toLowerCase();
+      result = result.filter(
+        (oa) =>
+          oa.oaName.toLowerCase().includes(search) ||
+          oa.oaId.toLowerCase().includes(search)
+      );
+    }
+
+    return result;
+  }, [oaChannels, activeTab, searchText]);
+
+  // Build tab items dynamically
+  const tabItems = useMemo(() => {
+    const items = [
+      {
+        key: 'all',
+        label: (
+          <Space size={4}>
+            <span>{t('oaChannels.allPlatforms')}</span>
+            <Badge count={oaChannels.length} style={{ backgroundColor: '#8c8c8c' }} />
+          </Space>
+        ),
+      },
+    ];
+
+    // Add tabs for each platform that has channels
+    Object.entries(platformConfig).forEach(([key, config]) => {
+      const count = platformCounts[key];
+      if (count > 0) {
+        items.push({
+          key,
+          label: (
+            <Space size={4}>
+              <Tag color={config.color} style={{ marginRight: 0 }}>{config.label}</Tag>
+              <Badge count={count} style={{ backgroundColor: config.hex }} />
+            </Space>
+          ),
+        });
+      }
+    });
+
+    return items;
+  }, [platformCounts, oaChannels.length, t]);
 
   // Mutations
   const createMutation = useMutation({
@@ -203,7 +289,9 @@ const OaChannelsPage: React.FC = () => {
 
   const handleSubmit = (values: any) => {
     if (editingOa) {
-      updateMutation.mutate({ id: editingOa.id, data: values });
+      // Remove oaId from update payload - not allowed in UpdateOaChannelDto
+      const { oaId, ...updateData } = values;
+      updateMutation.mutate({ id: editingOa.id, data: updateData });
     } else {
       createMutation.mutate(values);
     }
@@ -244,88 +332,115 @@ const OaChannelsPage: React.FC = () => {
     return hotels.filter((h) => !attachedHotelIds.has(h.id) && h.status === 'active');
   };
 
-  // Table columns
-  const columns: ColumnsType<OaChannel> = [
-    {
-      title: 'OA ID',
-      dataIndex: 'oaId',
-      key: 'oaId',
-      width: 150,
-    },
-    {
-      title: t('oaChannels.name'),
-      dataIndex: 'oaName',
-      key: 'oaName',
-    },
-    {
-      title: t('oaChannels.platform'),
-      dataIndex: 'platform',
-      key: 'platform',
-      width: 120,
-      render: (platform: OaPlatform) => (
-        <Tag color={platformConfig[platform]?.color || 'default'}>
-          {platformConfig[platform]?.label || platform}
-        </Tag>
-      ),
-    },
-    {
-      title: t('oaChannels.hotels'),
-      dataIndex: 'hotelsCount',
-      key: 'hotelsCount',
-      width: 100,
-      render: (count: number) => (
-        <Badge count={count} showZero style={{ backgroundColor: count > 0 ? '#52c41a' : '#d9d9d9' }} />
-      ),
-    },
-    {
-      title: t('common.status'),
-      dataIndex: 'isActive',
-      key: 'isActive',
-      width: 100,
-      render: (isActive: boolean, record) => (
-        <Switch
-          checked={isActive}
-          onChange={(checked) => toggleStatusMutation.mutate({ id: record.id, isActive: checked })}
-          disabled={!hasPermission('oa_channels.update')}
+  // Render a single OA Channel card
+  const renderChannelCard = (oa: OaChannel) => {
+    const config = platformConfig[oa.platform] || { label: oa.platform, color: 'default', hex: '#d9d9d9' };
+
+    return (
+      <Col xs={24} sm={12} lg={8} xl={6} key={oa.id}>
+        <Card
           size="small"
-        />
-      ),
-    },
-    {
-      title: t('common.actions'),
-      key: 'actions',
-      width: 150,
-      render: (_, record) => (
-        <Space>
-          <Button
-            type="text"
-            icon={<EyeOutlined />}
-            onClick={() => handleViewDetail(record)}
-          />
-          {hasPermission('oa_channels.update') && (
+          hoverable
+          style={{
+            borderLeft: `3px solid ${config.hex}`,
+            height: '100%',
+          }}
+          styles={{
+            body: {
+              padding: '16px',
+              display: 'flex',
+              flexDirection: 'column',
+              height: '100%',
+            },
+          }}
+        >
+          {/* Header: Platform tag + Name */}
+          <div style={{ marginBottom: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+              <Tag color={config.color}>{config.label}</Tag>
+              <Switch
+                checked={oa.isActive}
+                onChange={(checked) => toggleStatusMutation.mutate({ id: oa.id, isActive: checked })}
+                disabled={!hasPermission('oa_channels.update')}
+                size="small"
+              />
+            </div>
+            <Text strong style={{ fontSize: 15 }}>{oa.oaName}</Text>
+            <br />
+            <Text type="secondary" style={{ fontSize: 12 }}>ID: {oa.oaId}</Text>
+          </div>
+
+          {/* Body: Status + Hotels count */}
+          <div style={{ flex: 1, marginBottom: 12 }}>
+            <Space direction="vertical" size={6} style={{ width: '100%' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: '50%',
+                    backgroundColor: oa.isActive ? '#52c41a' : '#ff4d4f',
+                    display: 'inline-block',
+                  }}
+                />
+                <Text type={oa.isActive ? undefined : 'secondary'} style={{ fontSize: 13 }}>
+                  {oa.isActive ? t('common.active') : t('common.inactive')}
+                </Text>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <BankOutlined style={{ color: '#722ed1', fontSize: 13 }} />
+                <Text style={{ fontSize: 13 }}>
+                  {oa.hotelsCount || 0} {t('oaChannels.hotels').toLowerCase()}
+                </Text>
+              </div>
+
+              {oa.lastSyncedAt && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <ClockCircleOutlined style={{ color: '#8c8c8c', fontSize: 13 }} />
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    {new Date(oa.lastSyncedAt).toLocaleDateString()}
+                  </Text>
+                </div>
+              )}
+            </Space>
+          </div>
+
+          {/* Footer: Actions */}
+          <Divider style={{ margin: '8px 0' }} />
+          <div style={{ display: 'flex', justifyContent: 'center', gap: 4 }}>
             <Button
               type="text"
-              icon={<EditOutlined />}
-              onClick={() => handleOpenModal(record)}
-            />
-          )}
-          {hasPermission('oa_channels.delete') && (
-            <Popconfirm
-              title={t('oaChannels.deleteChannel')}
-              description={t('oaChannels.deleteConfirm')}
-              onConfirm={() => deleteMutation.mutate(record.id)}
-              okText={t('common.yes')}
-              cancelText={t('common.no')}
+              size="small"
+              icon={<EyeOutlined />}
+              onClick={() => handleViewDetail(oa)}
             >
-              <Button type="text" danger icon={<DeleteOutlined />} />
-            </Popconfirm>
-          )}
-        </Space>
-      ),
-    },
-  ];
-
-  const oaChannels = data?.data.items || [];
+              {t('common.view')}
+            </Button>
+            {hasPermission('oa_channels.update') && (
+              <Button
+                type="text"
+                size="small"
+                icon={<EditOutlined />}
+                onClick={() => handleOpenModal(oa)}
+              />
+            )}
+            {hasPermission('oa_channels.delete') && (
+              <Popconfirm
+                title={t('oaChannels.deleteChannel')}
+                description={t('oaChannels.deleteConfirm')}
+                onConfirm={() => deleteMutation.mutate(oa.id)}
+                okText={t('common.yes')}
+                cancelText={t('common.no')}
+              >
+                <Button type="text" size="small" danger icon={<DeleteOutlined />} />
+              </Popconfirm>
+            )}
+          </div>
+        </Card>
+      </Col>
+    );
+  };
 
   return (
     <>
@@ -336,7 +451,66 @@ const OaChannelsPage: React.FC = () => {
         onAction={hasPermission('oa_channels.create') ? () => handleOpenModal() : undefined}
       />
 
-      {oaChannels.length === 0 && !isLoading ? (
+      {/* Statistics Row */}
+      <Row gutter={[16, 16]} style={{ marginBottom: 20 }}>
+        <Col xs={12} sm={6}>
+          <Card size="small">
+            <Statistic
+              title={t('oaChannels.totalChannels')}
+              value={stats.total}
+              prefix={<AppstoreOutlined />}
+              valueStyle={{ color: '#1677ff' }}
+            />
+          </Card>
+        </Col>
+        <Col xs={12} sm={6}>
+          <Card size="small">
+            <Statistic
+              title={t('oaChannels.activeChannels')}
+              value={stats.active}
+              prefix={<CheckCircleOutlined />}
+              valueStyle={{ color: '#52c41a' }}
+            />
+          </Card>
+        </Col>
+        <Col xs={12} sm={6}>
+          <Card size="small">
+            <Statistic
+              title={t('oaChannels.inactiveChannels')}
+              value={stats.inactive}
+              prefix={<PauseCircleOutlined />}
+              valueStyle={{ color: '#ff4d4f' }}
+            />
+          </Card>
+        </Col>
+        <Col xs={12} sm={6}>
+          <Card size="small">
+            <Statistic
+              title={t('oaChannels.linkedHotelsCount')}
+              value={stats.hotelsLinked}
+              prefix={<BankOutlined />}
+              valueStyle={{ color: '#722ed1' }}
+            />
+          </Card>
+        </Col>
+      </Row>
+
+      {/* Search Bar */}
+      <Input
+        prefix={<SearchOutlined />}
+        placeholder={t('oaChannels.searchPlaceholder')}
+        value={searchText}
+        onChange={(e) => setSearchText(e.target.value)}
+        allowClear
+        style={{ marginBottom: 16 }}
+      />
+
+      {/* Platform Tabs + Card Grid */}
+      {isLoading ? (
+        <div style={{ textAlign: 'center', padding: 60 }}>
+          <Spin size="large" />
+        </div>
+      ) : oaChannels.length === 0 ? (
         <EmptyState
           title={t('oaChannels.noChannels')}
           description={t('oaChannels.noChannelsDesc')}
@@ -345,17 +519,25 @@ const OaChannelsPage: React.FC = () => {
           showAction={hasPermission('oa_channels.create')}
         />
       ) : (
-        <Table
-          columns={columns}
-          dataSource={oaChannels}
-          rowKey="id"
-          loading={isLoading}
-          pagination={{
-            total: data?.data.total,
-            pageSize: data?.data.limit,
-            current: data?.data.page,
-          }}
+        <Tabs
+          activeKey={activeTab}
+          onChange={setActiveTab}
+          items={tabItems}
+          style={{ marginBottom: 8 }}
         />
+      )}
+
+      {/* Card Grid */}
+      {!isLoading && oaChannels.length > 0 && (
+        filteredChannels.length > 0 ? (
+          <Row gutter={[16, 16]}>
+            {filteredChannels.map(renderChannelCard)}
+          </Row>
+        ) : (
+          <div style={{ textAlign: 'center', padding: 40 }}>
+            <Text type="secondary">{t('oaChannels.noChannels')}</Text>
+          </div>
+        )
       )}
 
       {/* Create/Edit OA Channel Modal */}

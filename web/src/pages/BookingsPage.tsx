@@ -1,14 +1,16 @@
 import React, { useState, useMemo, useCallback } from 'react';
-import { Table, Space, Button, Modal, Form, Input, Select, DatePicker, message, Card, Descriptions, Tabs, Spin, Tag, Empty, Statistic, Row, Col, Segmented, Tooltip, Divider, notification, Badge } from 'antd';
-import { EyeOutlined, StopOutlined, LoginOutlined, LogoutOutlined, ShoppingCartOutlined, HomeOutlined, DollarOutlined, UserOutlined, PhoneOutlined, MailOutlined, UnorderedListOutlined, CalendarOutlined, LeftOutlined, RightOutlined, DeleteOutlined, UndoOutlined, PlusOutlined, MinusCircleOutlined, WifiOutlined, DisconnectOutlined, EditOutlined, ExclamationCircleOutlined, CameraOutlined, CheckCircleOutlined, CloseCircleOutlined, SyncOutlined } from '@ant-design/icons';
+import { Table, Space, Button, Modal, Form, Input, Select, DatePicker, message, Card, Descriptions, Tabs, Spin, Tag, Empty, Statistic, Row, Col, Segmented, Tooltip, Divider, notification, Badge, Dropdown, Alert } from 'antd';
+import { EyeOutlined, StopOutlined, LoginOutlined, LogoutOutlined, ShoppingCartOutlined, HomeOutlined, DollarOutlined, UserOutlined, PhoneOutlined, MailOutlined, UnorderedListOutlined, CalendarOutlined, LeftOutlined, RightOutlined, DeleteOutlined, UndoOutlined, PlusOutlined, MinusCircleOutlined, WifiOutlined, DisconnectOutlined, EditOutlined, ExclamationCircleOutlined, CameraOutlined, CheckCircleOutlined, CloseCircleOutlined, SyncOutlined, IdcardOutlined, QrcodeOutlined, CustomerServiceOutlined, MoreOutlined, PrinterOutlined, FileTextOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import dayjs, { Dayjs } from 'dayjs';
-import { bookingsApi, BookingFilters, CheckInPayload, CheckOutPayload, CancelPayload, PaymentCompletedPayload, AddBookingServicePayload, UpdateBookingServicePayload } from '../api/bookings';
+import { bookingsApi, BookingFilters, CheckInPayload, CheckOutPayload, PaymentCompletedPayload, PaymentRequestPayload, PayooPaymentPayload, PayooPaymentResponse, AddBookingServicePayload, UpdateBookingServicePayload } from '../api/bookings';
 import { roomsApi } from '../api/rooms';
 import { servicesApi } from '../api/services';
 import { faceUploadsApi, FaceUpload } from '../api/faceUploads';
-import { Booking, BookingService, BookingRoom, BookingPayment, BookingCustomer } from '../types';
+import { idUploadsApi, IdUpload } from '../api/idUploads';
+import { songsApi, playlistApi, Song, PlaylistItem } from '../api/songs';
+import { Booking, BookingService, BookingRoom, BookingPayment, BookingCustomer, Hotel } from '../types';
 import { useHotel } from '../contexts/HotelContext';
 import { useAuth } from '../contexts/AuthContext';
 import { PageHeader, StatusBadge } from '../components/common';
@@ -196,6 +198,181 @@ const BookingPaymentOverview: React.FC<{ booking: Booking }> = ({ booking }) => 
         </Descriptions.Item>
       )}
     </Descriptions>
+  );
+};
+
+// Component hiển thị danh sách kênh kết nối của customer
+const BookingLinkedChannels: React.FC<{ customerId: number; bookingReference: string }> = ({ customerId, bookingReference }) => {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const [linkModalVisible, setLinkModalVisible] = useState(false);
+  const [linkForm] = Form.useForm();
+
+  const channelColors: Record<string, string> = {
+    zalo: 'blue',
+    webchat: 'green',
+    facebook: 'geekblue',
+    line: 'lime',
+  };
+
+  const { data: channelsData, isLoading } = useQuery({
+    queryKey: ['customerChannels', customerId],
+    queryFn: () => bookingsApi.getCustomerChannels(customerId),
+    enabled: !!customerId,
+  });
+
+  const channels = channelsData?.data?.channels || [];
+
+  const linkMutation = useMutation({
+    mutationFn: (payload: { platform_user_id: string; channel: string; booking_reference: string }) =>
+      bookingsApi.linkBooking(payload),
+    onSuccess: () => {
+      message.success(t('bookings.linkedChannels.linkSuccess'));
+      queryClient.invalidateQueries({ queryKey: ['customerChannels', customerId] });
+      setLinkModalVisible(false);
+      linkForm.resetFields();
+    },
+    onError: () => {
+      message.error(t('bookings.linkedChannels.linkError'));
+    },
+  });
+
+  const unlinkMutation = useMutation({
+    mutationFn: (payload: { platform_user_id: string; channel: string }) =>
+      bookingsApi.unlinkBooking(payload),
+    onSuccess: () => {
+      message.success(t('bookings.linkedChannels.unlinkSuccess'));
+      queryClient.invalidateQueries({ queryKey: ['customerChannels', customerId] });
+    },
+    onError: () => {
+      message.error(t('bookings.linkedChannels.unlinkError'));
+    },
+  });
+
+  const handleUnlink = (channel: string, uid: string) => {
+    Modal.confirm({
+      title: t('bookings.linkedChannels.unlinkChannel'),
+      content: t('bookings.linkedChannels.unlinkConfirm'),
+      okType: 'danger',
+      onOk: () => unlinkMutation.mutate({ platform_user_id: uid, channel }),
+    });
+  };
+
+  const handleLink = (values: { channel: string; platform_user_id: string }) => {
+    linkMutation.mutate({
+      ...values,
+      booking_reference: bookingReference,
+    });
+  };
+
+  const columns = [
+    {
+      title: t('bookings.linkedChannels.channel'),
+      dataIndex: 'channel',
+      key: 'channel',
+      width: 120,
+      render: (ch: string) => <Tag color={channelColors[ch] || 'default'}>{ch}</Tag>,
+    },
+    {
+      title: t('bookings.linkedChannels.uid'),
+      dataIndex: 'uid',
+      key: 'uid',
+      ellipsis: true,
+    },
+    {
+      title: t('bookings.linkedChannels.hotel'),
+      dataIndex: 'hotel_name',
+      key: 'hotel_name',
+      width: 150,
+      render: (v: string) => v || '-',
+    },
+    {
+      title: t('bookings.linkedChannels.status'),
+      dataIndex: 'is_active',
+      key: 'is_active',
+      width: 120,
+      render: (active: boolean) => (
+        <Tag color={active ? 'green' : 'default'}>
+          {active ? t('bookings.linkedChannels.active') : t('bookings.linkedChannels.inactive')}
+        </Tag>
+      ),
+    },
+    {
+      title: '',
+      key: 'actions',
+      width: 100,
+      render: (_: unknown, record: { channel: string; uid: string; is_active: boolean }) =>
+        record.is_active ? (
+          <Button
+            type="link"
+            danger
+            size="small"
+            icon={<DisconnectOutlined />}
+            onClick={() => handleUnlink(record.channel, record.uid)}
+            loading={unlinkMutation.isPending}
+          >
+            {t('bookings.linkedChannels.unlinkChannel')}
+          </Button>
+        ) : null,
+    },
+  ];
+
+  if (!customerId) return null;
+
+  return (
+    <Card
+      size="small"
+      title={<span><WifiOutlined style={{ marginRight: 8 }} />{t('bookings.linkedChannels.title')}</span>}
+      style={{ marginTop: 16 }}
+      extra={
+        <Button type="link" icon={<PlusOutlined />} onClick={() => setLinkModalVisible(true)}>
+          {t('bookings.linkedChannels.linkChannel')}
+        </Button>
+      }
+    >
+      <Table
+        dataSource={channels}
+        columns={columns}
+        rowKey="id"
+        size="small"
+        pagination={false}
+        loading={isLoading}
+        locale={{ emptyText: t('bookings.linkedChannels.noChannels') }}
+      />
+
+      <Modal
+        title={t('bookings.linkedChannels.linkChannel')}
+        open={linkModalVisible}
+        onCancel={() => { setLinkModalVisible(false); linkForm.resetFields(); }}
+        onOk={() => linkForm.submit()}
+        confirmLoading={linkMutation.isPending}
+      >
+        <Form form={linkForm} layout="vertical" onFinish={handleLink}>
+          <Form.Item label={t('bookings.linkedChannels.bookingReference')}>
+            <Input value={bookingReference} disabled />
+          </Form.Item>
+          <Form.Item
+            name="channel"
+            label={t('bookings.linkedChannels.selectChannel')}
+            rules={[{ required: true }]}
+          >
+            <Select>
+              <Select.Option value="webchat">Webchat</Select.Option>
+              <Select.Option value="zalo">Zalo</Select.Option>
+              <Select.Option value="facebook">Facebook</Select.Option>
+              <Select.Option value="line">Line</Select.Option>
+            </Select>
+          </Form.Item>
+          <Form.Item
+            name="platform_user_id"
+            label={t('bookings.linkedChannels.platformUserId')}
+            rules={[{ required: true }]}
+          >
+            <Input placeholder="e.g. 5597988424908518612" />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </Card>
   );
 };
 
@@ -826,8 +1003,301 @@ const BookingRoomsTab: React.FC<{ bookingId: number; currency: string }> = ({ bo
   );
 };
 
+// Component hiển thị bill chi tiết (xem/in)
+const BillViewerModal: React.FC<{
+  booking: Booking;
+  hotel: Hotel | null;
+  open: boolean;
+  onClose: () => void;
+}> = ({ booking, hotel, open, onClose }) => {
+  const { t } = useTranslation();
+
+  const { data: roomsData, isLoading: roomsLoading } = useQuery({
+    queryKey: ['bookingRooms', booking.id],
+    queryFn: () => bookingsApi.getRooms(booking.id),
+    enabled: open,
+  });
+
+  const { data: servicesData, isLoading: servicesLoading } = useQuery({
+    queryKey: ['bookingServices', booking.id],
+    queryFn: () => bookingsApi.getServices(booking.id),
+    enabled: open,
+  });
+
+  const { data: paymentsData, isLoading: paymentsLoading } = useQuery({
+    queryKey: ['bookingPayments', booking.id],
+    queryFn: () => bookingsApi.getPayments(booking.id),
+    enabled: open,
+  });
+
+  const rooms = roomsData?.data || [];
+  const services = servicesData?.data || [];
+  const payments = paymentsData?.data || [];
+  const isLoading = roomsLoading || servicesLoading || paymentsLoading;
+
+  const currency = booking.currency || 'VND';
+  const totalAmount = parseFloat(booking.totalAmount || '0');
+  const roomCharges = parseFloat(booking.roomCharges || '0');
+  const serviceCharges = parseFloat(booking.serviceCharges || '0');
+  const taxAmount = parseFloat(booking.taxAmount || '0');
+  const discountAmount = parseFloat(booking.discountAmount || '0');
+  const totalPaid = parseFloat(booking.totalPaid || '0');
+  const totalRemaining = parseFloat(booking.totalRemaining || '0');
+
+  const handlePrint = () => {
+    window.print();
+  };
+
+  const getPaymentStatusColor = (status: string) => {
+    const colors: Record<string, string> = { completed: '#52c41a', pending: '#faad14', failed: '#ff4d4f', refunded: '#722ed1' };
+    return colors[status] || '#666';
+  };
+
+  return (
+    <Modal
+      title={null}
+      open={open}
+      onCancel={onClose}
+      width={700}
+      footer={
+        <div style={{ textAlign: 'right' }}>
+          <Button onClick={onClose} style={{ marginRight: 8 }}>{t('common.close')}</Button>
+          <Button type="primary" icon={<PrinterOutlined />} onClick={handlePrint}>
+            {t('bookings.printBill')}
+          </Button>
+        </div>
+      }
+      className="bill-viewer-modal"
+    >
+      {isLoading ? (
+        <div style={{ textAlign: 'center', padding: 60 }}>
+          <Spin size="large" />
+        </div>
+      ) : (
+        <div id="bill-print-content" style={{ fontFamily: "'Segoe UI', Arial, sans-serif", color: '#333' }}>
+          {/* Hotel Header */}
+          <div style={{ textAlign: 'center', borderBottom: '2px solid #1890ff', paddingBottom: 16, marginBottom: 16 }}>
+            <h2 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: '#1890ff' }}>
+              {hotel?.hotelName || 'Hotel'}
+            </h2>
+            {hotel?.address && (
+              <div style={{ fontSize: 13, color: '#666', marginTop: 4 }}>{hotel.address}{hotel.city ? `, ${hotel.city}` : ''}</div>
+            )}
+            <div style={{ fontSize: 13, color: '#666', marginTop: 2 }}>
+              {hotel?.phone && <span>{hotel.phone}</span>}
+              {hotel?.phone && hotel?.email && <span> | </span>}
+              {hotel?.email && <span>{hotel.email}</span>}
+            </div>
+          </div>
+
+          {/* Bill Title */}
+          <h3 style={{ textAlign: 'center', margin: '0 0 16px', fontSize: 18, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1 }}>
+            {t('bookings.billTitle')}
+          </h3>
+
+          {/* Booking Info */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16, fontSize: 13, background: '#fafafa', padding: '10px 14px', borderRadius: 6 }}>
+            <div>
+              <div><strong>{t('bookings.billBookingRef')}:</strong> {booking.bookingReference}</div>
+              <div><strong>{t('bookings.billGuest')}:</strong> {booking.customer?.fullName || '-'}</div>
+              {booking.customer?.phone && <div><strong>{t('bookings.billPhone')}:</strong> {booking.customer.phone}</div>}
+            </div>
+            <div style={{ textAlign: 'right' }}>
+              <div><strong>{t('bookings.billDate')}:</strong> {dayjs(booking.bookingDate).format('DD/MM/YYYY')}</div>
+              <div><strong>{t('bookings.billCheckIn')}:</strong> {dayjs(booking.checkInDate).format('DD/MM/YYYY')}</div>
+              <div><strong>{t('bookings.billCheckOut')}:</strong> {dayjs(booking.checkOutDate).format('DD/MM/YYYY')} ({booking.numNights} {t('bookings.billNights')})</div>
+            </div>
+          </div>
+
+          {/* Room Charges Table */}
+          <div style={{ marginBottom: 16 }}>
+            <h4 style={{ margin: '0 0 8px', fontSize: 14, fontWeight: 600, color: '#1890ff', borderBottom: '1px solid #e8e8e8', paddingBottom: 4 }}>
+              <HomeOutlined style={{ marginRight: 6 }} />{t('bookings.billRoomCharges')}
+            </h4>
+            {rooms.length === 0 ? (
+              <div style={{ color: '#999', fontSize: 13, padding: '8px 0' }}>{t('bookings.billNoRooms')}</div>
+            ) : (
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                <thead>
+                  <tr style={{ background: '#f0f5ff', borderBottom: '1px solid #d9d9d9' }}>
+                    <th style={{ padding: '6px 8px', textAlign: 'left' }}>#</th>
+                    <th style={{ padding: '6px 8px', textAlign: 'left' }}>{t('bookings.billDescription')}</th>
+                    <th style={{ padding: '6px 8px', textAlign: 'center' }}>{t('bookings.billNights')}</th>
+                    <th style={{ padding: '6px 8px', textAlign: 'right' }}>{t('bookings.billUnitPrice')}</th>
+                    <th style={{ padding: '6px 8px', textAlign: 'right' }}>{t('bookings.billTotal')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rooms.map((room, idx) => {
+                    const nights = dayjs(room.checkOutDate).diff(dayjs(room.checkInDate), 'day') || 1;
+                    return (
+                      <tr key={room.id} style={{ borderBottom: '1px solid #f0f0f0' }}>
+                        <td style={{ padding: '6px 8px' }}>{idx + 1}</td>
+                        <td style={{ padding: '6px 8px' }}>
+                          {room.roomType?.roomTypeName || 'Room'}
+                          {room.room?.roomNumber && <span style={{ color: '#888' }}> ({room.room.roomNumber})</span>}
+                        </td>
+                        <td style={{ padding: '6px 8px', textAlign: 'center' }}>{nights}</td>
+                        <td style={{ padding: '6px 8px', textAlign: 'right' }}>{parseFloat(room.basePricePerNight || '0').toLocaleString()}</td>
+                        <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: 500 }}>{parseFloat(room.totalRoomPrice || '0').toLocaleString()}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr style={{ borderTop: '1px solid #d9d9d9', fontWeight: 600 }}>
+                    <td colSpan={4} style={{ padding: '6px 8px', textAlign: 'right' }}>{t('bookings.billSubtotal')}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right' }}>{roomCharges.toLocaleString()} {currency}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            )}
+          </div>
+
+          {/* Service Charges Table */}
+          {services.length > 0 && (
+            <div style={{ marginBottom: 16 }}>
+              <h4 style={{ margin: '0 0 8px', fontSize: 14, fontWeight: 600, color: '#1890ff', borderBottom: '1px solid #e8e8e8', paddingBottom: 4 }}>
+                <ShoppingCartOutlined style={{ marginRight: 6 }} />{t('bookings.billServiceCharges')}
+              </h4>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                <thead>
+                  <tr style={{ background: '#f0f5ff', borderBottom: '1px solid #d9d9d9' }}>
+                    <th style={{ padding: '6px 8px', textAlign: 'left' }}>#</th>
+                    <th style={{ padding: '6px 8px', textAlign: 'left' }}>{t('bookings.billDescription')}</th>
+                    <th style={{ padding: '6px 8px', textAlign: 'center' }}>{t('bookings.billQty')}</th>
+                    <th style={{ padding: '6px 8px', textAlign: 'right' }}>{t('bookings.billUnitPrice')}</th>
+                    <th style={{ padding: '6px 8px', textAlign: 'right' }}>{t('bookings.billTotal')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {services.map((svc, idx) => (
+                    <tr key={svc.id} style={{ borderBottom: '1px solid #f0f0f0' }}>
+                      <td style={{ padding: '6px 8px' }}>{idx + 1}</td>
+                      <td style={{ padding: '6px 8px' }}>{svc.service?.serviceName || `Service #${svc.ebotServiceId}`}</td>
+                      <td style={{ padding: '6px 8px', textAlign: 'center' }}>{svc.quantity}</td>
+                      <td style={{ padding: '6px 8px', textAlign: 'right' }}>{parseFloat(svc.unitPrice || '0').toLocaleString()}</td>
+                      <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: 500 }}>{parseFloat(svc.totalPrice || '0').toLocaleString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr style={{ borderTop: '1px solid #d9d9d9', fontWeight: 600 }}>
+                    <td colSpan={4} style={{ padding: '6px 8px', textAlign: 'right' }}>{t('bookings.billSubtotal')}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right' }}>{serviceCharges.toLocaleString()} {currency}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          )}
+
+          {/* Grand Total Summary */}
+          <div style={{ background: '#f6ffed', border: '1px solid #b7eb8f', borderRadius: 6, padding: '12px 16px', marginBottom: 16 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4, fontSize: 13 }}>
+              <span>{t('bookings.billRoomCharges')}</span>
+              <span>{roomCharges.toLocaleString()} {currency}</span>
+            </div>
+            {serviceCharges > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4, fontSize: 13 }}>
+                <span>{t('bookings.billServiceCharges')}</span>
+                <span>{serviceCharges.toLocaleString()} {currency}</span>
+              </div>
+            )}
+            {taxAmount > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4, fontSize: 13 }}>
+                <span>{t('bookings.billTax')}</span>
+                <span>{taxAmount.toLocaleString()} {currency}</span>
+              </div>
+            )}
+            {discountAmount > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4, fontSize: 13, color: '#ff4d4f' }}>
+                <span>{t('bookings.billDiscount')}</span>
+                <span>-{discountAmount.toLocaleString()} {currency}</span>
+              </div>
+            )}
+            <Divider style={{ margin: '8px 0' }} />
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, fontWeight: 700, color: '#1890ff' }}>
+              <span>{t('bookings.billGrandTotal')}</span>
+              <span>{totalAmount.toLocaleString()} {currency}</span>
+            </div>
+          </div>
+
+          {/* Payment History */}
+          {payments.length > 0 && (
+            <div style={{ marginBottom: 16 }}>
+              <h4 style={{ margin: '0 0 8px', fontSize: 14, fontWeight: 600, color: '#1890ff', borderBottom: '1px solid #e8e8e8', paddingBottom: 4 }}>
+                <DollarOutlined style={{ marginRight: 6 }} />{t('bookings.billPaymentHistory')}
+              </h4>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                <thead>
+                  <tr style={{ background: '#f0f5ff', borderBottom: '1px solid #d9d9d9' }}>
+                    <th style={{ padding: '6px 8px', textAlign: 'left' }}>{t('bookings.billDate')}</th>
+                    <th style={{ padding: '6px 8px', textAlign: 'left' }}>{t('bookings.billMethod')}</th>
+                    <th style={{ padding: '6px 8px', textAlign: 'left' }}>Type</th>
+                    <th style={{ padding: '6px 8px', textAlign: 'right' }}>{t('bookings.billTotal')}</th>
+                    <th style={{ padding: '6px 8px', textAlign: 'center' }}>{t('bookings.billStatus')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {payments.map((payment) => (
+                    <tr key={payment.id} style={{ borderBottom: '1px solid #f0f0f0' }}>
+                      <td style={{ padding: '6px 8px' }}>{dayjs(payment.paymentDate).format('DD/MM/YYYY HH:mm')}</td>
+                      <td style={{ padding: '6px 8px' }}>
+                        {payment.paymentMethod}
+                        {payment.paymentGateway && <span style={{ color: '#888', fontSize: 12 }}> ({payment.paymentGateway})</span>}
+                      </td>
+                      <td style={{ padding: '6px 8px' }}>{payment.paymentType}</td>
+                      <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: 500 }}>{parseFloat(payment.amount || '0').toLocaleString()}</td>
+                      <td style={{ padding: '6px 8px', textAlign: 'center' }}>
+                        <span style={{ color: getPaymentStatusColor(payment.paymentStatus), fontWeight: 500 }}>
+                          {payment.paymentStatus.toUpperCase()}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* Balance Summary */}
+          <div style={{ background: totalRemaining > 0 ? '#fff7e6' : '#f6ffed', border: `1px solid ${totalRemaining > 0 ? '#ffd591' : '#b7eb8f'}`, borderRadius: 6, padding: '12px 16px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4, fontSize: 13 }}>
+              <span>{t('bookings.billTotalPaid')}</span>
+              <span style={{ color: '#52c41a', fontWeight: 600 }}>{totalPaid.toLocaleString()} {currency}</span>
+            </div>
+            <Divider style={{ margin: '8px 0' }} />
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, fontWeight: 700, color: totalRemaining > 0 ? '#fa8c16' : '#52c41a' }}>
+              <span>{t('bookings.billBalanceDue')}</span>
+              <span>{totalRemaining.toLocaleString()} {currency}</span>
+            </div>
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+};
+
 // Component hiển thị lịch sử thanh toán của booking
-const BookingPaymentsTab: React.FC<{ bookingId: number; currency: string }> = ({ bookingId, currency }) => {
+const BookingPaymentsTab: React.FC<{ bookingId: number; currency: string; booking: Booking; hotel: Hotel | null }> = ({ bookingId, currency, booking, hotel }) => {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const [billOpen, setBillOpen] = useState(false);
+
+  const retryAutoPaymentMutation = useMutation({
+    mutationFn: (id: number) => bookingsApi.retryAutoPayment(id),
+    onSuccess: () => {
+      message.success(t('bookings.autoPayment.retrySuccess'));
+      queryClient.invalidateQueries({ queryKey: ['booking'] });
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      queryClient.invalidateQueries({ queryKey: ['bookingPayments'] });
+    },
+    onError: (error: any) => {
+      const errorMessage = error.response?.data?.error?.message || t('bookings.autoPayment.retryError');
+      message.error(errorMessage);
+    },
+  });
+
   const { data: paymentsData, isLoading: paymentsLoading } = useQuery({
     queryKey: ['bookingPayments', bookingId],
     queryFn: () => bookingsApi.getPayments(bookingId),
@@ -952,12 +1422,64 @@ const BookingPaymentsTab: React.FC<{ bookingId: number; currency: string }> = ({
     );
   }
 
+  const autoPaymentAlert = booking.autoPaymentStatus ? (
+    <Alert
+      style={{ marginBottom: 16 }}
+      type={
+        booking.autoPaymentStatus === 'sent' ? 'success' :
+        booking.autoPaymentStatus === 'failed' ? 'error' :
+        booking.autoPaymentStatus === 'not_sent' ? 'warning' : 'info'
+      }
+      showIcon
+      message={
+        <Space>
+          <span>{t(`bookings.autoPayment.status_${booking.autoPaymentStatus}`)}</span>
+          {booking.autoPaymentSentAt && (
+            <span style={{ color: '#888', fontSize: 12 }}>
+              ({dayjs(booking.autoPaymentSentAt).format('DD/MM/YYYY HH:mm')})
+            </span>
+          )}
+        </Space>
+      }
+      description={booking.autoPaymentStatus === 'failed' ? booking.autoPaymentError : undefined}
+      action={
+        (booking.autoPaymentStatus === 'failed' || booking.autoPaymentStatus === 'not_sent') && !booking.depositPaid ? (
+          <Button
+            size="small"
+            type="primary"
+            danger={booking.autoPaymentStatus === 'failed'}
+            icon={<ReloadOutlined />}
+            loading={retryAutoPaymentMutation.isPending}
+            onClick={() => retryAutoPaymentMutation.mutate(booking.id)}
+          >
+            {t('bookings.autoPayment.retry')}
+          </Button>
+        ) : undefined
+      }
+    />
+  ) : null;
+
   if (payments.length === 0) {
-    return <Empty description="No payment records for this booking" />;
+    return (
+      <div>
+        {autoPaymentAlert}
+        <Empty description="No payment records for this booking" />
+      </div>
+    );
   }
 
   return (
     <div>
+      {/* Auto-Payment Status */}
+      {autoPaymentAlert}
+
+      {/* View Bill Button */}
+      <div style={{ marginBottom: 16, textAlign: 'right' }}>
+        <Button type="primary" icon={<FileTextOutlined />} onClick={() => setBillOpen(true)}>
+          {t('bookings.viewBill')}
+        </Button>
+      </div>
+
       {/* Summary */}
       {summary && (
         <Row gutter={16} style={{ marginBottom: 16 }}>
@@ -1009,6 +1531,14 @@ const BookingPaymentsTab: React.FC<{ bookingId: number; currency: string }> = ({
             </Table.Summary.Row>
           </Table.Summary>
         )}
+      />
+
+      {/* Bill Viewer Modal */}
+      <BillViewerModal
+        booking={booking}
+        hotel={hotel}
+        open={billOpen}
+        onClose={() => setBillOpen(false)}
       />
     </div>
   );
@@ -1108,6 +1638,81 @@ const BookingFaceUploadsTab: React.FC<{ bookingReference: string }> = ({ booking
                     {upload.matchScore !== null && (
                       <div>Score: {(upload.matchScore * 100).toFixed(1)}%</div>
                     )}
+                  </div>
+                }
+              />
+            </Card>
+          </Col>
+        ))}
+      </Row>
+    </div>
+  );
+};
+
+// Component hiển thị ảnh CCCD của booking
+const BookingIdUploadsTab: React.FC<{ bookingReference: string }> = ({ bookingReference }) => {
+  const { t } = useTranslation();
+
+  const { data: idUploadsData, isLoading } = useQuery({
+    queryKey: ['bookingIdUploads', bookingReference],
+    queryFn: () => idUploadsApi.getByBooking(bookingReference),
+    enabled: !!bookingReference,
+  });
+
+  const idUploads = idUploadsData?.data || [];
+
+  if (isLoading) {
+    return (
+      <div style={{ textAlign: 'center', padding: 40 }}>
+        <Spin tip={t('common.loading')} />
+      </div>
+    );
+  }
+
+  if (idUploads.length === 0) {
+    return <Empty description={t('idUploads.noData', 'Chưa có ảnh CCCD')} />;
+  }
+
+  return (
+    <div>
+      <Row gutter={[16, 16]}>
+        {idUploads.map((upload: IdUpload) => (
+          <Col xs={24} sm={12} key={upload.id}>
+            <Card
+              size="small"
+              cover={
+                <div style={{
+                  height: 250,
+                  overflow: 'hidden',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: '#f5f5f5'
+                }}>
+                  <img
+                    alt={`CCCD ${upload.side}`}
+                    src={upload.imageUrl}
+                    style={{
+                      maxWidth: '100%',
+                      maxHeight: '100%',
+                      objectFit: 'contain'
+                    }}
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIiB2aWV3Qm94PSIwIDAgMTAwIDEwMCI+PHJlY3QgZmlsbD0iI2YwZjBmMCIgd2lkdGg9IjEwMCIgaGVpZ2h0PSIxMDAiLz48dGV4dCBmaWxsPSIjOTk5IiBmb250LXNpemU9IjEyIiB4PSI1MCIgeT0iNTAiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGR5PSIuM2VtIj5ObyBJbWFnZTwvdGV4dD48L3N2Zz4=';
+                    }}
+                  />
+                </div>
+              }
+            >
+              <Card.Meta
+                title={
+                  <Tag color={upload.side === 'front' ? 'blue' : 'orange'}>
+                    {upload.side === 'front' ? t('idUploads.front') : t('idUploads.back')}
+                  </Tag>
+                }
+                description={
+                  <div style={{ fontSize: 12 }}>
+                    <div>{t('idUploads.uploadedAt')}: {dayjs(upload.createdAt).format('DD/MM/YYYY HH:mm')}</div>
                   </div>
                 }
               />
@@ -1490,6 +2095,471 @@ const getSyncStatusDisplay = (status: string | null | undefined) => {
   return statusMap[status] || { label: status, color: 'default' };
 };
 
+// ============================================
+// BOOKING SPECIAL REQUESTS TAB
+// ============================================
+const BookingSpecialRequestsTab: React.FC<{ bookingId: number }> = ({ bookingId }) => {
+  const { t } = useTranslation();
+
+  const { data: specialRequestsData, isLoading } = useQuery({
+    queryKey: ['bookingSpecialRequests', bookingId],
+    queryFn: () => bookingsApi.getSpecialRequests(bookingId),
+  });
+
+  const specialRequests = specialRequestsData?.data || [];
+
+  if (isLoading) return <Spin />;
+
+  if (specialRequests.length === 0) {
+    return <Empty description={t('specialRequests.noData')} />;
+  }
+
+  const statusColor = (status: string | null) => {
+    switch (status) {
+      case 'active': return 'blue';
+      case 'pending': return 'orange';
+      case 'in_progress': return 'processing';
+      case 'completed': return 'green';
+      case 'cancelled': return 'red';
+      default: return 'default';
+    }
+  };
+
+  return (
+    <Table
+      dataSource={specialRequests}
+      rowKey="id"
+      size="small"
+      pagination={false}
+      columns={[
+        {
+          title: t('specialRequests.requestType'),
+          dataIndex: 'requestType',
+          key: 'requestType',
+          width: 120,
+          render: (val: string | null) => val ? <Tag>{val}</Tag> : '-',
+        },
+        {
+          title: t('specialRequests.content'),
+          dataIndex: 'content',
+          key: 'content',
+          ellipsis: true,
+        },
+        {
+          title: t('specialRequests.status'),
+          dataIndex: 'status',
+          key: 'status',
+          width: 110,
+          render: (status: string | null) => (
+            <Tag color={statusColor(status)}>
+              {status ? (t(`specialRequests.statuses.${status}`) || status) : '-'}
+            </Tag>
+          ),
+        },
+        {
+          title: t('specialRequests.channel'),
+          dataIndex: 'channel',
+          key: 'channel',
+          width: 100,
+          render: (val: string | null) => val || '-',
+        },
+        {
+          title: t('specialRequests.handledBy'),
+          dataIndex: 'handledBy',
+          key: 'handledBy',
+          width: 120,
+          render: (val: string | null) => val || '-',
+        },
+        {
+          title: t('specialRequests.createdAt'),
+          dataIndex: 'createdAt',
+          key: 'createdAt',
+          width: 150,
+          render: (val: string | null) => val ? dayjs(val).format('DD/MM/YYYY HH:mm') : '-',
+        },
+        {
+          title: t('specialRequests.notes'),
+          dataIndex: 'notes',
+          key: 'notes',
+          ellipsis: true,
+          render: (val: string | null) => val || '-',
+        },
+      ]}
+    />
+  );
+};
+
+// ============================================
+// BOOKING HOUSEKEEPING REQUESTS TAB
+// ============================================
+const BookingHousekeepingTab: React.FC<{ bookingId: number }> = ({ bookingId }) => {
+  const { t } = useTranslation();
+
+  const { data: housekeepingData, isLoading } = useQuery({
+    queryKey: ['bookingHousekeeping', bookingId],
+    queryFn: () => bookingsApi.getHousekeepingRequests(bookingId),
+  });
+
+  const requests = housekeepingData?.data || [];
+
+  if (isLoading) return <Spin />;
+
+  if (requests.length === 0) {
+    return <Empty description={t('housekeepingRequests.noData')} />;
+  }
+
+  const statusColor = (status: string) => {
+    switch (status) {
+      case 'active': return 'blue';
+      case 'pending': return 'orange';
+      case 'in_progress': return 'processing';
+      case 'completed': return 'green';
+      case 'cancelled': return 'red';
+      default: return 'default';
+    }
+  };
+
+  return (
+    <Table
+      dataSource={requests}
+      rowKey="id"
+      size="small"
+      pagination={false}
+      columns={[
+        {
+          title: t('housekeepingRequests.requestType'),
+          dataIndex: 'requestType',
+          key: 'requestType',
+          width: 140,
+          render: (val: string) => <Tag>{t(`housekeepingRequests.requestTypes.${val}`, { defaultValue: val })}</Tag>,
+        },
+        {
+          title: t('housekeepingRequests.status'),
+          dataIndex: 'status',
+          key: 'status',
+          width: 110,
+          render: (status: string) => (
+            <Tag color={statusColor(status)}>
+              {t(`housekeepingRequests.statuses.${status}`, { defaultValue: status })}
+            </Tag>
+          ),
+        },
+        {
+          title: t('housekeepingRequests.requestedVia'),
+          dataIndex: 'requestedVia',
+          key: 'requestedVia',
+          width: 100,
+          render: (val: string) => val || '-',
+        },
+        {
+          title: t('housekeepingRequests.requestedAt'),
+          dataIndex: 'requestedAt',
+          key: 'requestedAt',
+          width: 150,
+          render: (val: string) => val ? dayjs(val).format('DD/MM/YYYY HH:mm') : '-',
+        },
+        {
+          title: t('housekeepingRequests.completedAt'),
+          dataIndex: 'completedAt',
+          key: 'completedAt',
+          width: 150,
+          render: (val: string | null) => val ? dayjs(val).format('DD/MM/YYYY HH:mm') : '-',
+        },
+        {
+          title: t('housekeepingRequests.notes'),
+          dataIndex: 'notes',
+          key: 'notes',
+          ellipsis: true,
+          render: (val: string | null) => val || '-',
+        },
+      ]}
+    />
+  );
+};
+
+// ============================================
+// BOOKING BILL ISSUES TAB
+// ============================================
+const BookingBillIssuesTab: React.FC<{ bookingId: number }> = ({ bookingId }) => {
+  const { t } = useTranslation();
+
+  const { data: billIssuesData, isLoading } = useQuery({
+    queryKey: ['bookingBillIssues', bookingId],
+    queryFn: () => bookingsApi.getBillIssues(bookingId),
+  });
+
+  const issues = billIssuesData?.data || [];
+
+  if (isLoading) return <Spin />;
+
+  if (issues.length === 0) {
+    return <Empty description={t('billIssues.noData')} />;
+  }
+
+  const statusColor = (status: string) => {
+    switch (status) {
+      case 'pending': return 'orange';
+      case 'in_progress': return 'processing';
+      case 'resolved': return 'green';
+      case 'cancelled': return 'red';
+      default: return 'default';
+    }
+  };
+
+  return (
+    <Table
+      dataSource={issues}
+      rowKey="id"
+      size="small"
+      pagination={false}
+      columns={[
+        {
+          title: t('billIssues.issueType'),
+          dataIndex: 'issueType',
+          key: 'issueType',
+          width: 140,
+          render: (val: string) => <Tag>{t(`billIssues.issueTypes.${val}`, { defaultValue: val })}</Tag>,
+        },
+        {
+          title: t('billIssues.description'),
+          dataIndex: 'description',
+          key: 'description',
+          ellipsis: true,
+        },
+        {
+          title: t('billIssues.status'),
+          dataIndex: 'status',
+          key: 'status',
+          width: 110,
+          render: (status: string) => (
+            <Tag color={statusColor(status)}>
+              {t(`billIssues.statuses.${status}`, { defaultValue: status })}
+            </Tag>
+          ),
+        },
+        {
+          title: t('billIssues.reportedAt'),
+          dataIndex: 'reportedAt',
+          key: 'reportedAt',
+          width: 150,
+          render: (val: string) => val ? dayjs(val).format('DD/MM/YYYY HH:mm') : '-',
+        },
+        {
+          title: t('billIssues.assignedTo'),
+          dataIndex: 'assignedTo',
+          key: 'assignedTo',
+          width: 120,
+          render: (val: string | null) => val || '-',
+        },
+        {
+          title: t('billIssues.resolutionNotes'),
+          dataIndex: 'resolutionNotes',
+          key: 'resolutionNotes',
+          ellipsis: true,
+          render: (val: string | null) => val || '-',
+        },
+        {
+          title: t('billIssues.resolvedAt'),
+          dataIndex: 'resolvedAt',
+          key: 'resolvedAt',
+          width: 150,
+          render: (val: string | null) => val ? dayjs(val).format('DD/MM/YYYY HH:mm') : '-',
+        },
+      ]}
+    />
+  );
+};
+
+// ============================================
+// BOOKING PLAYLIST TAB
+// ============================================
+const BookingPlaylistTab: React.FC<{ bookingId: number; hotelId: number; canEdit: boolean }> = ({ bookingId, hotelId, canEdit }) => {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const [addSongId, setAddSongId] = useState<number | undefined>();
+
+  const { data: playlistData, isLoading } = useQuery({
+    queryKey: ['bookingPlaylist', bookingId],
+    queryFn: () => playlistApi.getPlaylist(bookingId),
+    enabled: !!bookingId,
+  });
+
+  const { data: songsData } = useQuery({
+    queryKey: ['songs', hotelId, 'all'],
+    queryFn: () => songsApi.list({ hotelId, limit: 100 }),
+    enabled: !!hotelId,
+  });
+
+  const playlist = playlistData?.data || [];
+  const allSongs = songsData?.data.items || [];
+  const playlistSongIds = playlist.map((p: PlaylistItem) => p.song.id);
+  const availableSongs = allSongs.filter((s: Song) => !playlistSongIds.includes(s.id) && s.isActive);
+
+  const addMutation = useMutation({
+    mutationFn: (songId: number) => playlistApi.addSong(bookingId, songId),
+    onSuccess: () => {
+      message.success(t('songs.songAdded'));
+      setAddSongId(undefined);
+      queryClient.invalidateQueries({ queryKey: ['bookingPlaylist', bookingId] });
+    },
+    onError: () => message.error(t('songs.songAddError')),
+  });
+
+  const removeMutation = useMutation({
+    mutationFn: (songId: number) => playlistApi.removeSong(bookingId, songId),
+    onSuccess: () => {
+      message.success(t('songs.songRemoved'));
+      queryClient.invalidateQueries({ queryKey: ['bookingPlaylist', bookingId] });
+    },
+    onError: () => message.error(t('songs.songRemoveError')),
+  });
+
+  const clearMutation = useMutation({
+    mutationFn: () => playlistApi.clearPlaylist(bookingId),
+    onSuccess: () => {
+      message.success(t('songs.playlistCleared'));
+      queryClient.invalidateQueries({ queryKey: ['bookingPlaylist', bookingId] });
+    },
+    onError: () => message.error(t('songs.playlistClearError')),
+  });
+
+  const formatDuration = (seconds: number | null) => {
+    if (!seconds) return '-';
+    const min = Math.floor(seconds / 60);
+    const sec = seconds % 60;
+    return `${min}:${sec.toString().padStart(2, '0')}`;
+  };
+
+  if (isLoading) {
+    return (
+      <div style={{ textAlign: 'center', padding: 40 }}>
+        <Spin tip={t('common.loading')} />
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      {canEdit && (
+        <Row gutter={8} style={{ marginBottom: 16 }}>
+          <Col flex="auto">
+            <Select
+              placeholder={t('songs.selectSong')}
+              value={addSongId}
+              onChange={setAddSongId}
+              style={{ width: '100%' }}
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              options={availableSongs.map((s: Song) => ({
+                value: s.id,
+                label: `${s.title}${s.artist ? ` - ${s.artist}` : ''}`,
+              }))}
+              notFoundContent={t('songs.noSongsAvailable')}
+            />
+          </Col>
+          <Col>
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => addSongId && addMutation.mutate(addSongId)}
+              disabled={!addSongId}
+              loading={addMutation.isPending}
+            >
+              {t('songs.addToPlaylist')}
+            </Button>
+          </Col>
+          {playlist.length > 0 && (
+            <Col>
+              <Button
+                danger
+                icon={<DeleteOutlined />}
+                onClick={() => {
+                  Modal.confirm({
+                    title: t('songs.clearPlaylist'),
+                    content: t('songs.clearPlaylistConfirm'),
+                    okText: t('common.delete'),
+                    okButtonProps: { danger: true },
+                    cancelText: t('common.cancel'),
+                    onOk: () => clearMutation.mutate(),
+                  });
+                }}
+                loading={clearMutation.isPending}
+              >
+                {t('songs.clearPlaylist')}
+              </Button>
+            </Col>
+          )}
+        </Row>
+      )}
+
+      {playlist.length === 0 ? (
+        <Empty description={t('songs.noPlaylist')} />
+      ) : (
+        <Table
+          dataSource={playlist}
+          rowKey="id"
+          size="small"
+          pagination={false}
+          columns={[
+            {
+              title: '#',
+              dataIndex: 'sortOrder',
+              key: 'sortOrder',
+              width: 50,
+              render: (_: any, __: any, index: number) => index + 1,
+            },
+            {
+              title: t('songs.title_field'),
+              key: 'title',
+              render: (_: any, record: PlaylistItem) => (
+                <Space direction="vertical" size={0}>
+                  <span style={{ fontWeight: 500 }}>{record.song.title}</span>
+                  {record.song.artist && (
+                    <span style={{ fontSize: 12, color: '#999' }}>{record.song.artist}</span>
+                  )}
+                </Space>
+              ),
+            },
+            {
+              title: t('songs.genre'),
+              key: 'genre',
+              width: 100,
+              render: (_: any, record: PlaylistItem) =>
+                record.song.genre ? <Tag>{record.song.genre}</Tag> : '-',
+            },
+            {
+              title: t('songs.duration'),
+              key: 'duration',
+              width: 80,
+              render: (_: any, record: PlaylistItem) => formatDuration(record.song.durationSeconds),
+            },
+            ...(canEdit
+              ? [
+                  {
+                    title: '',
+                    key: 'actions',
+                    width: 60,
+                    render: (_: any, record: PlaylistItem) => (
+                      <Button
+                        type="text"
+                        danger
+                        size="small"
+                        icon={<DeleteOutlined />}
+                        onClick={() => removeMutation.mutate(record.song.id)}
+                        loading={removeMutation.isPending}
+                      />
+                    ),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      )}
+    </div>
+  );
+};
+
 const BookingsPage: React.FC = () => {
   const [filters, setFilters] = useState<BookingFilters>({});
   const [deletedFilters, setDeletedFilters] = useState<BookingFilters>({});
@@ -1505,16 +2575,24 @@ const BookingsPage: React.FC = () => {
   const [cancelBooking, setCancelBooking] = useState<Booking | null>(null);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [paymentBooking, setPaymentBooking] = useState<Booking | null>(null);
+  const [paymentRequestModalOpen, setPaymentRequestModalOpen] = useState(false);
+  const [paymentRequestBooking, setPaymentRequestBooking] = useState<Booking | null>(null);
   const [checkInForm] = Form.useForm();
   const [checkOutForm] = Form.useForm();
   const [cancelForm] = Form.useForm();
   const [paymentForm] = Form.useForm();
-  const { selectedHotelId } = useHotel();
-  const { hasPermission, canEditHotel, user } = useAuth();
+  const [paymentRequestForm] = Form.useForm();
+  const [paymentRequestMethod, setPaymentRequestMethod] = useState<'vietqr' | 'payoo'>('payoo');
+  const [payooResult, setPayooResult] = useState<PayooPaymentResponse | null>(null);
+  const [editInfoModalOpen, setEditInfoModalOpen] = useState(false);
+  const [editInfoForm] = Form.useForm();
+  const { selectedHotelId, selectedHotel } = useHotel();
+  const { hasPermission, canEditHotel, canDeleteHotel, user } = useAuth();
   const { t } = useTranslation();
 
   // Check hotel-level permissions
   const canEdit = canEditHotel(selectedHotelId);
+  const canDelete = canDeleteHotel(selectedHotelId);
   const queryClient = useQueryClient();
 
   // SSE Event Handlers for real-time updates
@@ -1595,6 +2673,27 @@ const BookingsPage: React.FC = () => {
     });
   }, [queryClient, t]);
 
+  const handleBookingLinked = useCallback((event: SSEEventData) => {
+    message.info(t('bookings.linkedChannels.eventLinked', {
+      name: event.data?.customer_name || '',
+      ref: event.data?.booking_reference || '',
+      channel: event.data?.channel || '',
+    }));
+    if (selectedBooking?.bookingReference === event.data?.booking_reference) {
+      queryClient.invalidateQueries({ queryKey: ['customerChannels'] });
+    }
+  }, [queryClient, t, selectedBooking]);
+
+  const handleBookingUnlinked = useCallback((event: SSEEventData) => {
+    message.warning(t('bookings.linkedChannels.eventUnlinked', {
+      ref: event.data?.booking_reference || '',
+      channel: event.data?.channel || '',
+    }));
+    if (selectedBooking?.bookingReference === event.data?.booking_reference) {
+      queryClient.invalidateQueries({ queryKey: ['customerChannels'] });
+    }
+  }, [queryClient, t, selectedBooking]);
+
   // Connect to SSE stream for real-time updates
   const { isConnected, reconnect } = useEventStream({
     hotelId: selectedHotelId,
@@ -1602,6 +2701,8 @@ const BookingsPage: React.FC = () => {
     onBookingCreated: handleBookingCreated,
     onBookingUpdated: handleBookingUpdated,
     onPaymentCompleted: handlePaymentCompleted,
+    onBookingLinked: handleBookingLinked,
+    onBookingUnlinked: handleBookingUnlinked,
   });
 
   const { data, isLoading } = useQuery({
@@ -1629,9 +2730,34 @@ const BookingsPage: React.FC = () => {
     enabled: activeBookingTab === 'deleted',
   });
 
+  // Lookup face uploads and ID uploads to show icons on booking list
+  const { data: allFaceUploads } = useQuery({
+    queryKey: ['faceUploadsLookup'],
+    queryFn: () => faceUploadsApi.list({ limit: 9999 }),
+    staleTime: 60000,
+  });
+
+  const { data: allIdUploads } = useQuery({
+    queryKey: ['idUploadsLookup'],
+    queryFn: () => idUploadsApi.list({ limit: 9999 }),
+    staleTime: 60000,
+  });
+
+  const faceUploadRefs = useMemo(() => {
+    const set = new Set<string>();
+    allFaceUploads?.data.items.forEach(f => set.add(f.bookingReference));
+    return set;
+  }, [allFaceUploads]);
+
+  const idUploadRefs = useMemo(() => {
+    const set = new Set<string>();
+    allIdUploads?.data.items.forEach(i => { if (i.bookingReference) set.add(i.bookingReference); });
+    return set;
+  }, [allIdUploads]);
+
   const cancelMutation = useMutation({
-    mutationFn: ({ id, payload }: { id: number; payload: CancelPayload }) =>
-      bookingsApi.cancel(id, payload),
+    mutationFn: ({ bookingReference, reason }: { bookingReference: string; reason: string }) =>
+      bookingsApi.cancelByReference(bookingReference, reason),
     onSuccess: () => {
       message.success(t('bookings.cancelSuccess'));
       queryClient.invalidateQueries({ queryKey: ['bookings'] });
@@ -1642,6 +2768,22 @@ const BookingsPage: React.FC = () => {
     onError: (error: any) => {
       const errorMessage = error.response?.data?.error?.message || t('bookings.cancelError');
       message.error(errorMessage);
+    },
+  });
+
+  const updateInfoMutation = useMutation({
+    mutationFn: ({ id, data }: { id: number; data: { specialRequests?: string; internalNotes?: string; checkInDate?: string; checkOutDate?: string } }) =>
+      bookingsApi.updateInfo(id, data),
+    onSuccess: (result) => {
+      message.success(t('bookings.editInfoSuccess'));
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      setEditInfoModalOpen(false);
+      if (selectedBooking) {
+        setSelectedBooking({ ...selectedBooking, ...result.data });
+      }
+    },
+    onError: (error: any) => {
+      message.error(error.response?.data?.error?.message || t('bookings.editInfoError'));
     },
   });
 
@@ -1689,6 +2831,30 @@ const BookingsPage: React.FC = () => {
     },
   });
 
+  const deleteMutation = useMutation({
+    mutationFn: (id: number) => bookingsApi.delete(id),
+    onSuccess: () => {
+      message.success(t('bookings.deleteSuccess'));
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      queryClient.invalidateQueries({ queryKey: ['bookings-deleted'] });
+    },
+    onError: (error: any) => {
+      message.error(error.response?.data?.error?.message || t('bookings.deleteError'));
+    },
+  });
+
+  const handleDeleteBooking = (booking: Booking) => {
+    Modal.confirm({
+      title: t('bookings.deleteBooking'),
+      icon: <ExclamationCircleOutlined />,
+      content: t('bookings.permanentDeleteConfirm', { reference: booking.bookingReference }),
+      okText: t('common.delete'),
+      okButtonProps: { danger: true },
+      cancelText: t('common.cancel'),
+      onOk: () => deleteMutation.mutate(booking.id),
+    });
+  };
+
   const paymentMutation = useMutation({
     mutationFn: ({ id, payload }: { id: number; payload: PaymentCompletedPayload }) =>
       bookingsApi.paymentCompleted(id, payload),
@@ -1705,7 +2871,39 @@ const BookingsPage: React.FC = () => {
     },
   });
 
-  const handleAction = (type: 'cancel' | 'checkin' | 'checkout' | 'payment', booking: Booking) => {
+  const paymentRequestMutation = useMutation({
+    mutationFn: ({ id, payload }: { id: number; payload: PaymentRequestPayload }) =>
+      bookingsApi.paymentRequest(id, payload),
+    onSuccess: () => {
+      message.success(t('bookings.paymentRequest.success'));
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      setPaymentRequestModalOpen(false);
+      setPaymentRequestBooking(null);
+      paymentRequestForm.resetFields();
+    },
+    onError: (error: any) => {
+      const errorMessage = error.response?.data?.error?.message || t('bookings.paymentRequest.error');
+      message.error(errorMessage);
+    },
+  });
+
+  const payooPaymentMutation = useMutation({
+    mutationFn: ({ id, payload }: { id: number; payload: PayooPaymentPayload }) =>
+      bookingsApi.payooPayment(id, payload),
+    onSuccess: (result) => {
+      message.success(t('bookings.payoo.success'));
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      setPayooResult(result.data);
+    },
+    onError: (error: any) => {
+      const errorMessage = error.response?.data?.error?.message || t('bookings.payoo.error');
+      message.error(errorMessage);
+    },
+  });
+
+  const isMocPms = selectedHotel?.sourcePmsId === 5;
+
+  const handleAction = (type: 'cancel' | 'checkin' | 'checkout' | 'payment' | 'paymentRequest', booking: Booking) => {
     if (type === 'cancel') {
       // Open cancel modal with form
       setCancelBooking(booking);
@@ -1744,6 +2942,19 @@ const BookingsPage: React.FC = () => {
         processedBy: user?.email || '',
       });
       setPaymentModalOpen(true);
+    } else if (type === 'paymentRequest') {
+      setPaymentRequestBooking(booking);
+      setPayooResult(null);
+      setPaymentRequestMethod(isMocPms ? 'vietqr' : 'payoo');
+      paymentRequestForm.setFieldsValue({
+        method: isMocPms ? 'vietqr' : 'payoo',
+        amount: booking.totalRemaining ? Number(booking.totalRemaining) : undefined,
+        paymentType: undefined,
+        notes: '',
+        expiresAt: undefined,
+        returnType: 'QR_CODE',
+      });
+      setPaymentRequestModalOpen(true);
     }
   };
 
@@ -1773,8 +2984,17 @@ const BookingsPage: React.FC = () => {
   const handleCheckOutSubmit = (values: {
     actualCheckOut: Dayjs;
     checkedOutBy: string;
+    unpaidReason?: string;
   }) => {
     if (!checkOutBooking) return;
+
+    const remaining = parseFloat(checkOutBooking.totalRemaining || '0') || 0;
+    const needsReason = remaining > 0 && (checkOutBooking.paymentStatus === 'awaiting' || checkOutBooking.paymentStatus === 'partial');
+
+    if (needsReason && !values.unpaidReason?.trim()) {
+      message.warning(t('bookings.checkOutDialog.reasonRequired'));
+      return;
+    }
 
     const payload: CheckOutPayload = {
       data: {
@@ -1798,15 +3018,10 @@ const BookingsPage: React.FC = () => {
   }) => {
     if (!cancelBooking) return;
 
-    const payload: CancelPayload = {
-      data: {
-        cancellationReason: values.cancellationReason,
-        cancelledBy: values.cancelledBy || undefined,
-        refundAmount: values.refundAmount || undefined,
-      },
-    };
-
-    cancelMutation.mutate({ id: cancelBooking.id, payload });
+    cancelMutation.mutate({
+      bookingReference: cancelBooking.bookingReference,
+      reason: values.cancellationReason,
+    });
   };
 
   const handlePaymentSubmit = (values: {
@@ -1845,23 +3060,101 @@ const BookingsPage: React.FC = () => {
     paymentMutation.mutate({ id: paymentBooking.id, payload });
   };
 
+  const handlePaymentRequestSubmit = (values: {
+    method?: string;
+    amount?: number;
+    paymentType?: string;
+    notes?: string;
+    expiresAt?: Dayjs;
+    returnType?: string;
+    payooAmount?: number;
+  }) => {
+    if (!paymentRequestBooking) return;
+
+    if (paymentRequestMethod === 'payoo') {
+      const payooAmount = values.payooAmount || values.amount || Number(paymentRequestBooking.totalAmount) || 0;
+      if (!payooAmount || payooAmount < 1000) {
+        message.error('Số tiền phải >= 1,000 VND');
+        return;
+      }
+      const payload: PayooPaymentPayload = {
+        data: {
+          returnType: (values.returnType || 'QR_CODE') as '' | 'QR_CODE',
+          amount: payooAmount,
+          notes: values.notes || undefined,
+        },
+      };
+      payooPaymentMutation.mutate({ id: paymentRequestBooking.id, payload });
+    } else {
+      if (!values.amount) return;
+      const payload: PaymentRequestPayload = {
+        data: {
+          amount: values.amount,
+          paymentType: values.paymentType as PaymentRequestPayload['data']['paymentType'],
+          notes: values.notes || undefined,
+          expiresAt: values.expiresAt?.toISOString() || undefined,
+        },
+      };
+      paymentRequestMutation.mutate({ id: paymentRequestBooking.id, payload });
+    }
+  };
+
   const columns: ColumnsType<Booking> = [
     {
       title: t('bookings.reference'),
       dataIndex: 'bookingReference',
       key: 'bookingReference',
       width: 150,
+      sorter: true,
+    },
+    {
+      title: <Tooltip title={t('bookings.uploadStatus')}><CameraOutlined /></Tooltip>,
+      key: 'uploads',
+      width: 90,
+      render: (_, record) => {
+        const hasFace = faceUploadRefs.has(record.bookingReference);
+        const hasId = idUploadRefs.has(record.bookingReference);
+        const hasNotes = !!(record.internalNotes);
+        const hasSpecial = !!(record.specialRequests);
+        if (!hasFace && !hasId && !hasNotes && !hasSpecial) return null;
+        return (
+          <Space size={4}>
+            {hasFace && <Tooltip title={t('bookings.hasFaceUpload')}><CameraOutlined style={{ color: '#52c41a', fontSize: 16 }} /></Tooltip>}
+            {hasId && <Tooltip title={t('bookings.hasIdUpload')}><IdcardOutlined style={{ color: '#1890ff', fontSize: 16 }} /></Tooltip>}
+            {hasSpecial && <Tooltip title={`${t('bookings.specialRequests')}: ${record.specialRequests}`}><CustomerServiceOutlined style={{ color: '#fa8c16', fontSize: 16 }} /></Tooltip>}
+            {hasNotes && <Tooltip title={`${t('bookings.internalNotes')}: ${record.internalNotes}`}><FileTextOutlined style={{ color: '#722ed1', fontSize: 16 }} /></Tooltip>}
+          </Space>
+        );
+      },
+    },
+    {
+      title: t('bookings.guestName'),
+      key: 'customer',
+      width: 160,
+      render: (_, record) => {
+        if (!record.customer) return <span style={{ color: '#999' }}>-</span>;
+        return (
+          <div>
+            <div style={{ fontWeight: 500 }}>{record.customer.fullName}</div>
+            {record.customer.phone && (
+              <div style={{ fontSize: 11, color: '#666' }}>{record.customer.phone}</div>
+            )}
+          </div>
+        );
+      },
     },
     {
       title: t('bookings.checkIn'),
       dataIndex: 'checkInDate',
       key: 'checkInDate',
+      sorter: true,
       render: (date: string) => dayjs(date).format('DD/MM/YYYY'),
     },
     {
       title: t('bookings.checkOut'),
       dataIndex: 'checkOutDate',
       key: 'checkOutDate',
+      sorter: true,
       render: (date: string) => dayjs(date).format('DD/MM/YYYY'),
     },
     {
@@ -1869,18 +3162,47 @@ const BookingsPage: React.FC = () => {
       dataIndex: 'numNights',
       key: 'numNights',
       width: 80,
+      sorter: true,
     },
     {
       title: t('common.status'),
       dataIndex: 'bookingStatus',
       key: 'bookingStatus',
+      sorter: true,
       render: (status: string) => <StatusBadge status={status} type="booking" />,
     },
     {
       title: t('bookings.paymentStatus'),
       dataIndex: 'paymentStatus',
       key: 'paymentStatus',
-      render: (status: string) => <StatusBadge status={status} type="payment" />,
+      sorter: true,
+      render: (status: string, record: Booking) => {
+        const tagStyle = { fontSize: 10, lineHeight: '16px', padding: '0 4px' };
+        const autoStatus = record.autoPaymentStatus;
+        return (
+          <Space size={4} direction="vertical">
+            <StatusBadge status={status} type="payment" />
+            {autoStatus === 'sent' && (
+              <Tooltip title={record.autoPaymentSentAt ? dayjs(record.autoPaymentSentAt).format('DD/MM/YYYY HH:mm') : ''}>
+                <Tag color="green" style={tagStyle}>{t('bookings.autoPayment.tag_sent')}</Tag>
+              </Tooltip>
+            )}
+            {autoStatus === 'failed' && (
+              <Tooltip title={record.autoPaymentError || t('bookings.autoPayment.status_failed')}>
+                <Tag color="red" style={tagStyle}>{t('bookings.autoPayment.tag_failed')}</Tag>
+              </Tooltip>
+            )}
+            {autoStatus === 'scheduled' && (
+              <Tag color="blue" style={tagStyle}>{t('bookings.autoPayment.tag_scheduled')}</Tag>
+            )}
+            {(autoStatus === 'not_sent' || !autoStatus) && status === 'awaiting' && (
+              <Tooltip title={t('bookings.autoPayment.status_not_sent')}>
+                <Tag color="warning" style={tagStyle}>{t('bookings.autoPayment.tag_not_sent')}</Tag>
+              </Tooltip>
+            )}
+          </Space>
+        );
+      },
     },
     {
       title: t('bookings.channel'),
@@ -1939,6 +3261,7 @@ const BookingsPage: React.FC = () => {
       title: t('bookings.totalAmount'),
       dataIndex: 'totalAmount',
       key: 'totalAmount',
+      sorter: true,
       render: (amount: string | null | undefined, record) => {
         const value = amount ? parseFloat(amount) : 0;
         return `${(isNaN(value) ? 0 : value).toLocaleString()} ${record.currency || 'VND'}`;
@@ -1947,54 +3270,40 @@ const BookingsPage: React.FC = () => {
     {
       title: t('common.actions'),
       key: 'actions',
-      width: 200,
-      render: (_, record) => (
-        <Space>
-          <Button
-            type="text"
-            icon={<EyeOutlined />}
-            onClick={() => setSelectedBooking(record)}
-          />
-          {hasPermission('bookings.check_in') && canEdit && record.bookingStatus === 'confirmed' && (
-            <Button
-              type="text"
-              icon={<LoginOutlined />}
-              onClick={() => handleAction('checkin', record)}
-            >
-              {t('bookings.checkInAction')}
-            </Button>
-          )}
-          {hasPermission('bookings.check_out') && canEdit && record.bookingStatus === 'checked_in' && (
-            <Button
-              type="text"
-              icon={<LogoutOutlined />}
-              onClick={() => handleAction('checkout', record)}
-            >
-              {t('bookings.checkOutAction')}
-            </Button>
-          )}
-          {hasPermission('bookings.update') && canEdit && ['pending', 'confirmed', 'checked_in'].includes(record.bookingStatus) && record.paymentStatus !== 'paid' && (
-            <Button
-              type="text"
-              icon={<DollarOutlined />}
-              onClick={() => handleAction('payment', record)}
-              style={{ color: '#52c41a' }}
-            >
-              {t('bookings.paymentAction')}
-            </Button>
-          )}
-          {hasPermission('bookings.cancel') && canEdit && ['pending', 'confirmed', 'checked_in'].includes(record.bookingStatus) && (
-            <Button
-              type="text"
-              danger
-              icon={<StopOutlined />}
-              onClick={() => handleAction('cancel', record)}
-            >
-              {t('bookings.cancelBooking')}
-            </Button>
-          )}
-        </Space>
-      ),
+      width: 90,
+      render: (_, record) => {
+        const menuItems: any[] = [];
+        if (hasPermission('bookings.check_in') && canEdit && record.bookingStatus === 'confirmed') {
+          menuItems.push({ key: 'checkin', icon: <LoginOutlined />, label: t('bookings.checkInAction'), onClick: () => handleAction('checkin', record) });
+        }
+        if (hasPermission('bookings.check_out') && canEdit && record.bookingStatus === 'checked_in') {
+          menuItems.push({ key: 'checkout', icon: <LogoutOutlined />, label: t('bookings.checkOutAction'), onClick: () => handleAction('checkout', record) });
+        }
+        if (hasPermission('bookings.update') && canEdit && ['pending', 'confirmed', 'checked_in'].includes(record.bookingStatus) && record.paymentStatus !== 'paid') {
+          menuItems.push({ key: 'payment', icon: <DollarOutlined style={{ color: '#52c41a' }} />, label: t('bookings.paymentAction'), onClick: () => handleAction('payment', record) });
+          menuItems.push({ key: 'paymentRequest', icon: <QrcodeOutlined style={{ color: '#1890ff' }} />, label: t('bookings.paymentRequest.action'), onClick: () => handleAction('paymentRequest', record) });
+        }
+        if (hasPermission('bookings.cancel') && canEdit && ['pending', 'confirmed', 'checked_in'].includes(record.bookingStatus)) {
+          menuItems.push({ type: 'divider' });
+          menuItems.push({ key: 'cancel', icon: <StopOutlined />, label: t('bookings.cancelBooking'), danger: true, onClick: () => handleAction('cancel', record) });
+        }
+        if (canDelete && ['checked_out', 'cancelled'].includes(record.bookingStatus)) {
+          menuItems.push({ type: 'divider' });
+          menuItems.push({ key: 'delete', icon: <DeleteOutlined />, label: t('bookings.deleteBooking'), danger: true, onClick: () => handleDeleteBooking(record) });
+        }
+        return (
+          <Space size={4}>
+            <Tooltip title={t('common.view')}>
+              <Button type="text" icon={<EyeOutlined />} onClick={() => setSelectedBooking(record)} />
+            </Tooltip>
+            {menuItems.length > 0 && (
+              <Dropdown menu={{ items: menuItems }} trigger={['click']} placement="bottomRight">
+                <Button type="text" icon={<MoreOutlined style={{ fontSize: 16 }} />} />
+              </Dropdown>
+            )}
+          </Space>
+        );
+      },
     },
   ];
 
@@ -2123,11 +3432,23 @@ const BookingsPage: React.FC = () => {
             dataSource={bookings}
             rowKey="id"
             loading={isLoading}
+            onChange={(pagination, _tableFilters, sorter: any) => {
+              const newFilters: any = { ...filters };
+              if (pagination.current) newFilters.page = pagination.current;
+              if (pagination.pageSize) newFilters.limit = pagination.pageSize;
+              if (sorter?.field && sorter?.order) {
+                newFilters.sortBy = sorter.field;
+                newFilters.sortOrder = sorter.order === 'ascend' ? 'asc' : 'desc';
+              } else {
+                delete newFilters.sortBy;
+                delete newFilters.sortOrder;
+              }
+              setFilters(newFilters);
+            }}
             pagination={{
               total: data?.data.total,
               pageSize: data?.data.limit,
               current: data?.data.page,
-              onChange: (page, pageSize) => setFilters(f => ({ ...f, page, limit: pageSize })),
             }}
           />
         ) : (
@@ -2283,6 +3604,26 @@ const BookingsPage: React.FC = () => {
                     {/* Customer Information */}
                     <BookingCustomerInfo customer={selectedBooking.customer} />
 
+                    {canEdit && hasPermission('bookings.update') && (
+                      <div style={{ textAlign: 'right', marginBottom: 8 }}>
+                        <Button
+                          size="small"
+                          icon={<EditOutlined />}
+                          onClick={() => {
+                            editInfoForm.setFieldsValue({
+                              checkInDate: selectedBooking.checkInDate ? dayjs(selectedBooking.checkInDate) : null,
+                              checkOutDate: selectedBooking.checkOutDate ? dayjs(selectedBooking.checkOutDate) : null,
+                              specialRequests: selectedBooking.specialRequests || '',
+                              internalNotes: selectedBooking.internalNotes || '',
+                            });
+                            setEditInfoModalOpen(true);
+                          }}
+                        >
+                          {t('bookings.editInfo')}
+                        </Button>
+                      </div>
+                    )}
+
                     <Descriptions column={2} bordered>
                       <Descriptions.Item label={t('bookings.reference')}>{selectedBooking.bookingReference}</Descriptions.Item>
                       <Descriptions.Item label={t('common.status')}>
@@ -2301,10 +3642,17 @@ const BookingsPage: React.FC = () => {
                         )}
                       </Descriptions.Item>
                       <Descriptions.Item label={t('bookings.specialRequests')} span={2}>{selectedBooking.specialRequests || '-'}</Descriptions.Item>
+                      <Descriptions.Item label={t('bookings.internalNotes')} span={2}>{selectedBooking.internalNotes || '-'}</Descriptions.Item>
                     </Descriptions>
 
                     {/* Payment Information - với chi tiết số lượng rooms/services */}
                     <BookingPaymentOverview booking={selectedBooking} />
+
+                    {/* Linked Channels */}
+                    <BookingLinkedChannels
+                      customerId={selectedBooking.ebotCustomerId}
+                      bookingReference={selectedBooking.bookingReference}
+                    />
                   </>
                 ),
               },
@@ -2340,7 +3688,7 @@ const BookingsPage: React.FC = () => {
                     <DollarOutlined /> {t('bookings.paymentsHistory')}
                   </span>
                 ),
-                children: <BookingPaymentsTab bookingId={selectedBooking.id} currency={selectedBooking.currency} />,
+                children: <BookingPaymentsTab bookingId={selectedBooking.id} currency={selectedBooking.currency} booking={selectedBooking} hotel={selectedHotel} />,
               },
               {
                 key: 'faceUploads',
@@ -2350,6 +3698,57 @@ const BookingsPage: React.FC = () => {
                   </span>
                 ),
                 children: <BookingFaceUploadsTab bookingReference={selectedBooking.bookingReference} />,
+              },
+              {
+                key: 'idUploads',
+                label: (
+                  <span>
+                    <IdcardOutlined /> {t('idUploads.title')}
+                  </span>
+                ),
+                children: <BookingIdUploadsTab bookingReference={selectedBooking.bookingReference} />,
+              },
+              {
+                key: 'playlist',
+                label: (
+                  <span>
+                    <CustomerServiceOutlined /> {t('songs.playlist')}
+                  </span>
+                ),
+                children: (
+                  <BookingPlaylistTab
+                    bookingId={selectedBooking.id}
+                    hotelId={selectedBooking.ebotHotelId}
+                    canEdit={canEdit && hasPermission('bookings.update')}
+                  />
+                ),
+              },
+              {
+                key: 'specialRequests',
+                label: (
+                  <span>
+                    <FileTextOutlined /> {t('specialRequests.title')}
+                  </span>
+                ),
+                children: <BookingSpecialRequestsTab bookingId={selectedBooking.id} />,
+              },
+              {
+                key: 'housekeeping',
+                label: (
+                  <span>
+                    <HomeOutlined /> {t('housekeepingRequests.title')}
+                  </span>
+                ),
+                children: <BookingHousekeepingTab bookingId={selectedBooking.id} />,
+              },
+              {
+                key: 'billIssues',
+                label: (
+                  <span>
+                    <FileTextOutlined /> {t('billIssues.title')}
+                  </span>
+                ),
+                children: <BookingBillIssuesTab bookingId={selectedBooking.id} />,
               },
               {
                 key: 'raw',
@@ -2363,6 +3762,65 @@ const BookingsPage: React.FC = () => {
             ]}
           />
         )}
+      </Modal>
+
+      {/* Edit Info Modal */}
+      <Modal
+        title={t('bookings.editInfoTitle')}
+        open={editInfoModalOpen}
+        onCancel={() => setEditInfoModalOpen(false)}
+        footer={null}
+        width={500}
+      >
+        <Alert
+          message={t('bookings.editInfoNote')}
+          type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+        />
+        <Form
+          form={editInfoForm}
+          layout="vertical"
+          onFinish={(values) => {
+            if (!selectedBooking) return;
+            updateInfoMutation.mutate({
+              id: selectedBooking.id,
+              data: {
+                checkInDate: values.checkInDate ? values.checkInDate.format('YYYY-MM-DD') : undefined,
+                checkOutDate: values.checkOutDate ? values.checkOutDate.format('YYYY-MM-DD') : undefined,
+                specialRequests: values.specialRequests || undefined,
+                internalNotes: values.internalNotes || undefined,
+              },
+            });
+          }}
+        >
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item name="checkInDate" label={t('bookings.checkIn')}>
+                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="checkOutDate" label={t('bookings.checkOut')}>
+                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Form.Item name="specialRequests" label={t('bookings.specialRequests')}>
+            <TextArea rows={3} placeholder={t('bookings.specialRequests')} />
+          </Form.Item>
+          <Form.Item name="internalNotes" label={t('bookings.internalNotes')}>
+            <TextArea rows={3} placeholder={t('bookings.internalNotes')} />
+          </Form.Item>
+          <Form.Item style={{ marginBottom: 0, textAlign: 'right' }}>
+            <Space>
+              <Button onClick={() => setEditInfoModalOpen(false)}>{t('common.cancel')}</Button>
+              <Button type="primary" htmlType="submit" loading={updateInfoMutation.isPending}>
+                {t('common.update')}
+              </Button>
+            </Space>
+          </Form.Item>
+        </Form>
       </Modal>
 
       {/* Cancel Modal */}
@@ -2573,60 +4031,105 @@ const BookingsPage: React.FC = () => {
         footer={null}
         width={500}
       >
-        <Form
-          form={checkOutForm}
-          layout="vertical"
-          onFinish={handleCheckOutSubmit}
-          initialValues={{
-            actualCheckOut: dayjs(),
-            checkedOutBy: user?.email || '',
-          }}
-        >
-          <Row gutter={16}>
-            <Col span={12}>
-              <Form.Item
-                name="actualCheckOut"
-                label={t('bookings.checkOutDialog.actualCheckOut')}
-              >
-                <DatePicker
-                  showTime
-                  format="DD/MM/YYYY HH:mm"
-                  style={{ width: '100%' }}
+        {(() => {
+          const remaining = parseFloat(checkOutBooking?.totalRemaining || '0') || 0;
+          const hasUnpaid = remaining > 0 && (checkOutBooking?.paymentStatus === 'awaiting' || checkOutBooking?.paymentStatus === 'partial');
+          return (
+            <Form
+              form={checkOutForm}
+              layout="vertical"
+              onFinish={handleCheckOutSubmit}
+              initialValues={{
+                actualCheckOut: dayjs(),
+                checkedOutBy: user?.email || '',
+              }}
+            >
+              {hasUnpaid && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  icon={<ExclamationCircleOutlined />}
+                  style={{ marginBottom: 16 }}
+                  message={t('bookings.checkOutDialog.unpaidWarning', { amount: Number(remaining).toLocaleString('vi-VN'), currency: checkOutBooking?.currency || 'VND' })}
+                  description={
+                    <Space direction="vertical" style={{ width: '100%', marginTop: 8 }}>
+                      <Button size="small" type="primary" icon={<DollarOutlined />}
+                        onClick={() => {
+                          setCheckOutModalOpen(false);
+                          setCheckOutBooking(null);
+                          checkOutForm.resetFields();
+                          if (checkOutBooking) handleAction('payment', checkOutBooking);
+                        }}>
+                        {t('bookings.checkOutDialog.payFirst')}
+                      </Button>
+                    </Space>
+                  }
                 />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item
-                name="checkedOutBy"
-                label={t('bookings.checkOutDialog.checkedOutBy')}
-              >
-                <Input placeholder={user?.email || ''} />
-              </Form.Item>
-            </Col>
-          </Row>
+              )}
 
-          <Form.Item style={{ marginBottom: 0, textAlign: 'right', marginTop: 16 }}>
-            <Space>
-              <Button
-                onClick={() => {
-                  setCheckOutModalOpen(false);
-                  setCheckOutBooking(null);
-                  checkOutForm.resetFields();
-                }}
-              >
-                {t('common.cancel')}
-              </Button>
-              <Button
-                type="primary"
-                htmlType="submit"
-                loading={checkOutMutation.isPending}
-                icon={<LogoutOutlined />}
-              >
-                {t('bookings.checkOutDialog.confirmCheckOut')}
-              </Button>
-            </Space>
-          </Form.Item>
-        </Form>
+              <Row gutter={16}>
+                <Col span={12}>
+                  <Form.Item
+                    name="actualCheckOut"
+                    label={t('bookings.checkOutDialog.actualCheckOut')}
+                  >
+                    <DatePicker
+                      showTime
+                      format="DD/MM/YYYY HH:mm"
+                      style={{ width: '100%' }}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item
+                    name="checkedOutBy"
+                    label={t('bookings.checkOutDialog.checkedOutBy')}
+                  >
+                    <Input placeholder={user?.email || ''} />
+                  </Form.Item>
+                </Col>
+              </Row>
+
+              {hasUnpaid && (
+                <Form.Item
+                  name="unpaidReason"
+                  label={t('bookings.checkOutDialog.unpaidReason')}
+                  rules={[{ required: true, message: t('bookings.checkOutDialog.reasonRequired') }]}
+                >
+                  <Select placeholder={t('bookings.checkOutDialog.selectReason')}>
+                    <Select.Option value="OTA thanh toán sau">{t('bookings.checkOutDialog.reasonOta')}</Select.Option>
+                    <Select.Option value="Bill công ty">{t('bookings.checkOutDialog.reasonCompany')}</Select.Option>
+                    <Select.Option value="Khách hẹn trả sau">{t('bookings.checkOutDialog.reasonLater')}</Select.Option>
+                    <Select.Option value="Khác">{t('bookings.checkOutDialog.reasonOther')}</Select.Option>
+                  </Select>
+                </Form.Item>
+              )}
+
+              <Form.Item style={{ marginBottom: 0, textAlign: 'right', marginTop: 16 }}>
+                <Space>
+                  <Button
+                    onClick={() => {
+                      setCheckOutModalOpen(false);
+                      setCheckOutBooking(null);
+                      checkOutForm.resetFields();
+                    }}
+                  >
+                    {t('common.cancel')}
+                  </Button>
+                  <Button
+                    type="primary"
+                    htmlType="submit"
+                    loading={checkOutMutation.isPending}
+                    icon={<LogoutOutlined />}
+                    danger={hasUnpaid}
+                  >
+                    {hasUnpaid ? t('bookings.checkOutDialog.checkOutAnyway') : t('bookings.checkOutDialog.confirmCheckOut')}
+                  </Button>
+                </Space>
+              </Form.Item>
+            </Form>
+          );
+        })()}
       </Modal>
 
       {/* Payment Modal */}
@@ -2699,6 +4202,7 @@ const BookingsPage: React.FC = () => {
                     { value: 'CREDIT_CARD', label: t('bookings.paymentMethods.CREDIT_CARD') },
                     { value: 'VNPAY', label: t('bookings.paymentMethods.VNPAY') },
                     { value: 'MOMO', label: t('bookings.paymentMethods.MOMO') },
+                    { value: 'PAYOO', label: t('bookings.paymentMethods.PAYOO') },
                   ]}
                 />
               </Form.Item>
@@ -2819,6 +4323,215 @@ const BookingsPage: React.FC = () => {
             </Space>
           </Form.Item>
         </Form>
+      </Modal>
+
+      {/* Payment Request Modal */}
+      <Modal
+        title={t('bookings.paymentRequest.title', { reference: paymentRequestBooking?.bookingReference })}
+        open={paymentRequestModalOpen}
+        onCancel={() => {
+          setPaymentRequestModalOpen(false);
+          setPaymentRequestBooking(null);
+          setPayooResult(null);
+          paymentRequestForm.resetFields();
+        }}
+        footer={null}
+        width={560}
+      >
+        {/* Payoo Result Display */}
+        {payooResult ? (
+          <div>
+            <div style={{ textAlign: 'center', marginBottom: 16 }}>
+              <CheckCircleOutlined style={{ fontSize: 48, color: '#52c41a' }} />
+              <div style={{ fontSize: 16, fontWeight: 500, marginTop: 8 }}>
+                {t('bookings.payoo.resultTitle')}
+              </div>
+              <div style={{ color: '#666', marginTop: 4 }}>
+                Order: {payooResult.orderId} | {Number(payooResult.amount).toLocaleString()} VND
+              </div>
+            </div>
+
+            {payooResult.mode === 'QR' && (payooResult.qr_code || payooResult.qr_code_url) ? (
+              <div style={{ textAlign: 'center', marginBottom: 16 }}>
+                <img
+                  src={payooResult.qr_code ? `data:image/png;base64,${payooResult.qr_code}` : payooResult.qr_code_url}
+                  alt="Payoo QR Code"
+                  style={{ maxWidth: 280, border: '1px solid #d9d9d9', borderRadius: 8, padding: 8 }}
+                />
+                {payooResult.qr_code_url && (
+                  <div style={{ marginTop: 8 }}>
+                    <Button type="link" href={payooResult.qr_code_url} target="_blank">
+                      {t('bookings.payoo.openQrUrl')}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div style={{ marginBottom: 16, padding: 16, background: '#f5f5f5', borderRadius: 8 }}>
+                <div style={{ marginBottom: 8, fontWeight: 500 }}>{t('bookings.payoo.paymentLink')}</div>
+                <Input.Search
+                  value={payooResult.payUrl}
+                  readOnly
+                  enterButton={t('bookings.payoo.copyLink')}
+                  onSearch={() => {
+                    navigator.clipboard.writeText(payooResult.payUrl);
+                    message.success(t('bookings.payoo.linkCopied'));
+                  }}
+                />
+                <div style={{ marginTop: 8, textAlign: 'center' }}>
+                  <Button type="primary" href={payooResult.payUrl} target="_blank">
+                    {t('bookings.payoo.openLink')}
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            <div style={{ textAlign: 'right' }}>
+              <Space>
+                <Button onClick={() => {
+                  setPayooResult(null);
+                }}>
+                  {t('bookings.payoo.newRequest')}
+                </Button>
+                <Button type="primary" onClick={() => {
+                  setPaymentRequestModalOpen(false);
+                  setPaymentRequestBooking(null);
+                  setPayooResult(null);
+                  paymentRequestForm.resetFields();
+                }}>
+                  {t('common.close')}
+                </Button>
+              </Space>
+            </div>
+          </div>
+        ) : (
+          <Form
+            form={paymentRequestForm}
+            layout="vertical"
+            onFinish={handlePaymentRequestSubmit}
+          >
+            {/* Method selector */}
+            <Form.Item
+              name="method"
+              label={t('bookings.paymentRequest.method')}
+            >
+              <Select
+                value={paymentRequestMethod}
+                onChange={(val: 'vietqr' | 'payoo') => {
+                  setPaymentRequestMethod(val);
+                  paymentRequestForm.setFieldValue('method', val);
+                }}
+              >
+                <Select.Option value="payoo">Payoo</Select.Option>
+                {isMocPms && (
+                  <Select.Option value="vietqr">VietQR (Zalo)</Select.Option>
+                )}
+              </Select>
+            </Form.Item>
+
+            {/* VietQR fields */}
+            {paymentRequestMethod === 'vietqr' && (
+              <>
+                <Form.Item
+                  name="amount"
+                  label={t('bookings.paymentRequest.amount')}
+                  rules={[{ required: true, message: t('bookings.paymentRequest.amountRequired') }]}
+                >
+                  <Input
+                    type="number"
+                    min={1000}
+                    suffix={paymentRequestBooking?.currency || 'VND'}
+                  />
+                </Form.Item>
+
+                <Form.Item
+                  name="paymentType"
+                  label={t('bookings.paymentRequest.paymentType')}
+                >
+                  <Select allowClear placeholder={t('bookings.paymentDialog.paymentTypePlaceholder')}>
+                    <Select.Option value="deposit">{t('bookings.paymentTypes.deposit')}</Select.Option>
+                    <Select.Option value="final">{t('bookings.paymentTypes.final')}</Select.Option>
+                    <Select.Option value="payment">{t('bookings.paymentTypes.payment')}</Select.Option>
+                  </Select>
+                </Form.Item>
+
+                <Form.Item
+                  name="expiresAt"
+                  label={t('bookings.paymentRequest.expiresAt')}
+                >
+                  <DatePicker
+                    showTime
+                    style={{ width: '100%' }}
+                    disabledDate={(current) => current && current < dayjs().startOf('day')}
+                  />
+                </Form.Item>
+              </>
+            )}
+
+            {/* Payoo fields */}
+            {paymentRequestMethod === 'payoo' && (
+              <>
+                <Form.Item
+                  name="payooAmount"
+                  label={t('bookings.paymentRequest.amount')}
+                  initialValue={paymentRequestBooking?.totalAmount}
+                  rules={[{ required: true, message: t('bookings.paymentRequest.amountRequired') }]}
+                >
+                  <Input
+                    type="number"
+                    min={1000}
+                    suffix={paymentRequestBooking?.currency || 'VND'}
+                    style={{ fontWeight: 'bold' }}
+                  />
+                </Form.Item>
+                <Form.Item
+                  name="returnType"
+                  label={t('bookings.payoo.returnType')}
+                  rules={[{ required: true }]}
+                >
+                  <Select>
+                    <Select.Option value="QR_CODE">{t('bookings.payoo.qrCode')}</Select.Option>
+                    <Select.Option value="">{t('bookings.payoo.paymentLink')}</Select.Option>
+                  </Select>
+                </Form.Item>
+              </>
+            )}
+
+            {/* Common notes field */}
+            <Form.Item
+              name="notes"
+              label={t('bookings.paymentRequest.notes')}
+            >
+              <Input.TextArea
+                rows={2}
+                placeholder={t('bookings.paymentRequest.notesPlaceholder')}
+              />
+            </Form.Item>
+
+            <Form.Item style={{ marginBottom: 0, textAlign: 'right', marginTop: 16 }}>
+              <Space>
+                <Button
+                  onClick={() => {
+                    setPaymentRequestModalOpen(false);
+                    setPaymentRequestBooking(null);
+                    setPayooResult(null);
+                    paymentRequestForm.resetFields();
+                  }}
+                >
+                  {t('common.cancel')}
+                </Button>
+                <Button
+                  type="primary"
+                  htmlType="submit"
+                  loading={paymentRequestMutation.isPending || payooPaymentMutation.isPending}
+                  icon={<QrcodeOutlined />}
+                >
+                  {paymentRequestMethod === 'payoo' ? t('bookings.payoo.submit') : t('bookings.paymentRequest.submit')}
+                </Button>
+              </Space>
+            </Form.Item>
+          </Form>
+        )}
       </Modal>
     </>
   );

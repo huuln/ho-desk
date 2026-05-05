@@ -20,6 +20,7 @@ import {
   Descriptions,
   Image,
   Progress,
+  Tabs,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import {
@@ -33,6 +34,7 @@ import {
   EyeOutlined,
   EditOutlined,
   CameraOutlined,
+  IdcardOutlined,
 } from '@ant-design/icons';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -45,6 +47,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { PageHeader } from '../components/common';
 import { designTokens } from '../theme/designSystem';
+import { IdUploadsContent } from './IdUploadsPage';
 
 const { Text } = Typography;
 
@@ -326,80 +329,108 @@ const FaceUploadsPage: React.FC = () => {
         onAction={canCreate ? () => setIsCreateModalOpen(true) : undefined}
       />
 
-      {/* Filters */}
-      <Card style={{ marginBottom: 16 }}>
-        <Row gutter={16}>
-          <Col flex="auto">
-            <Space wrap>
-              <Input
-                placeholder={t('faceUploads.searchBooking')}
-                prefix={<SearchOutlined />}
-                value={bookingFilter}
-                onChange={(e) => setBookingFilter(e.target.value)}
-                style={{ width: 250 }}
-                allowClear
-              />
-              <Select
-                placeholder={t('faceUploads.filterStatus')}
-                allowClear
-                style={{ width: 160 }}
-                value={statusFilter}
-                onChange={setStatusFilter}
-                options={Object.entries(matchStatusConfig).map(([value, config]) => ({
-                  value,
-                  label: (
-                    <Space>
-                      {config.icon}
-                      {t(`faceUploads.statuses.${value}`)}
-                    </Space>
-                  ),
-                }))}
-              />
-            </Space>
-          </Col>
-          <Col>
-            <Button icon={<ReloadOutlined />} onClick={() => refetch()}>
-              {t('common.refresh')}
-            </Button>
-          </Col>
-        </Row>
-      </Card>
+      <Tabs
+        defaultActiveKey="face"
+        items={[
+          {
+            key: 'face',
+            label: (
+              <Space>
+                <CameraOutlined />
+                {t('faceUploads.tabFace')}
+              </Space>
+            ),
+            children: (
+              <>
+                {/* Filters */}
+                <Card style={{ marginBottom: 16 }}>
+                  <Row gutter={16}>
+                    <Col flex="auto">
+                      <Space wrap>
+                        <Input
+                          placeholder={t('faceUploads.searchBooking')}
+                          prefix={<SearchOutlined />}
+                          value={bookingFilter}
+                          onChange={(e) => setBookingFilter(e.target.value)}
+                          style={{ width: 250 }}
+                          allowClear
+                        />
+                        <Select
+                          placeholder={t('faceUploads.filterStatus')}
+                          allowClear
+                          style={{ width: 160 }}
+                          value={statusFilter}
+                          onChange={setStatusFilter}
+                          options={Object.entries(matchStatusConfig).map(([value, config]) => ({
+                            value,
+                            label: (
+                              <Space>
+                                {config.icon}
+                                {t(`faceUploads.statuses.${value}`)}
+                              </Space>
+                            ),
+                          }))}
+                        />
+                      </Space>
+                    </Col>
+                    <Col>
+                      <Button icon={<ReloadOutlined />} onClick={() => refetch()}>
+                        {t('common.refresh')}
+                      </Button>
+                    </Col>
+                  </Row>
+                </Card>
 
-      {/* Table */}
-      <Card>
-        {isError ? (
-          <div style={{ textAlign: 'center', padding: 40 }}>
-            <Text type="danger" style={{ fontSize: 16 }}>
-              {t('faceUploads.apiError') || 'API Face Uploads chưa sẵn sàng. Vui lòng kiểm tra backend.'}
-            </Text>
-            <br />
-            <Button
-              type="primary"
-              icon={<ReloadOutlined />}
-              onClick={() => refetch()}
-              style={{ marginTop: 16 }}
-            >
-              {t('common.refresh')}
-            </Button>
-          </div>
-        ) : (
-          <Table
-            columns={columns}
-            dataSource={data?.data.items || []}
-            rowKey="id"
-            loading={isLoading}
-            pagination={{
-              current: pagination.current,
-              pageSize: pagination.pageSize,
-              total: data?.data.total || 0,
-              showSizeChanger: true,
-              showTotal: (total, range) => `${range[0]}-${range[1]} / ${total}`,
-              onChange: (page, pageSize) => setPagination({ current: page, pageSize }),
-            }}
-            scroll={{ x: 1400 }}
-          />
-        )}
-      </Card>
+                {/* Table */}
+                <Card>
+                  {isError ? (
+                    <div style={{ textAlign: 'center', padding: 40 }}>
+                      <Text type="danger" style={{ fontSize: 16 }}>
+                        {t('faceUploads.apiError') || 'API Face Uploads chưa sẵn sàng. Vui lòng kiểm tra backend.'}
+                      </Text>
+                      <br />
+                      <Button
+                        type="primary"
+                        icon={<ReloadOutlined />}
+                        onClick={() => refetch()}
+                        style={{ marginTop: 16 }}
+                      >
+                        {t('common.refresh')}
+                      </Button>
+                    </div>
+                  ) : (
+                    <Table
+                      columns={columns}
+                      dataSource={data?.data.items || []}
+                      rowKey="id"
+                      loading={isLoading}
+                      pagination={{
+                        current: pagination.current,
+                        pageSize: pagination.pageSize,
+                        total: data?.data.total || 0,
+                        showSizeChanger: true,
+                        showTotal: (total, range) => `${range[0]}-${range[1]} / ${total}`,
+                        onChange: (page, pageSize) => setPagination({ current: page, pageSize }),
+                      }}
+                      scroll={{ x: 1400 }}
+                    />
+                  )}
+                </Card>
+              </>
+            ),
+          },
+          {
+            key: 'cccd',
+            label: (
+              <Space>
+                <IdcardOutlined />
+                {t('faceUploads.tabCccd')}
+              </Space>
+            ),
+            children: <IdUploadsContent />,
+          },
+        ]}
+      />
 
       {/* Create Modal */}
       <Modal

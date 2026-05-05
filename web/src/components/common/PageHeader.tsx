@@ -42,7 +42,7 @@ const PageHeader: React.FC<PageHeaderProps> = ({
           }))}
         />
       )}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 8 }}>
         <Space direction="vertical" size={0}>
           <Space>
             {showBack && (

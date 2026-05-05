@@ -7,12 +7,13 @@ import enUS from 'antd/locale/en_US';
 import viVN from 'antd/locale/vi_VN';
 import { AuthProvider } from './contexts/AuthContext';
 import { HotelProvider } from './contexts/HotelContext';
+import { ThemeProvider, useTheme } from './contexts/ThemeContext';
 import { ProtectedRoute } from './components/common';
 import MainLayout from './components/layout/MainLayout';
-import { darkTheme } from './theme/designSystem';
 
 // Import i18n configuration (must be imported before using translations)
 import './i18n';
+import { loginBackendCore } from './api/iotBCClient';
 import {
   LoginPage,
   DashboardPage,
@@ -27,13 +28,27 @@ import {
   OaChannelsPage,
   ChatLeadsPage,
   FaceUploadsPage,
+  IdUploadsPage,
   HawkwiseFailedRegistrationsPage,
+  CamerasPage,
   AuditLogsPage,
   SystemPage,
   SyncPage,
   HocSyncPage,
   UsersPage,
   ReportsPage,
+  SongsPage,
+  PaymentMethodsPage,
+  RecommendationsPage,
+  SchedulersPage,
+  GuestMovementsPage,
+  UpsellRequestsPage,
+  GuestRequestsPage,
+  PromotionsPage,
+  RoomCalendarPage,
+  RoomQrCodesPage,
+  ServiceMenuPage,
+  FloorsPage,
   UnauthorizedPage,
 } from './pages';
 
@@ -48,12 +63,16 @@ const queryClient = new QueryClient({
 
 const AppContent: React.FC = () => {
   const { i18n } = useTranslation();
+  const { currentTheme } = useTheme();
+
+  // Login backend-core một lần khi app khởi động
+  React.useEffect(() => { loginBackendCore(); }, []);
   const antdLocale = i18n.language === 'vi' ? viVN : enUS;
 
   return (
     <ConfigProvider
       locale={antdLocale}
-      theme={darkTheme}
+      theme={currentTheme}
     >
       <AntdApp>
           <BrowserRouter>
@@ -91,6 +110,26 @@ const AppContent: React.FC = () => {
                       <CustomersPage />
                     </ProtectedRoute>
                   } />
+                  <Route path="/room-calendar" element={
+                    <ProtectedRoute permission="rooms.read">
+                      <RoomCalendarPage />
+                    </ProtectedRoute>
+                  } />
+                  <Route path="/upsell-requests" element={
+                    <ProtectedRoute permission="bookings.read">
+                      <UpsellRequestsPage />
+                    </ProtectedRoute>
+                  } />
+                  <Route path="/guest-requests" element={
+                    <ProtectedRoute permission="bookings.read">
+                      <GuestRequestsPage />
+                    </ProtectedRoute>
+                  } />
+                  <Route path="/floors" element={
+                    <ProtectedRoute permission="rooms.read">
+                      <FloorsPage />
+                    </ProtectedRoute>
+                  } />
                   <Route path="/rooms" element={
                     <ProtectedRoute permission="rooms.read">
                       <RoomsPage />
@@ -106,14 +145,34 @@ const AppContent: React.FC = () => {
                       <RoomRatesPage />
                     </ProtectedRoute>
                   } />
+                  <Route path="/payment-methods" element={
+                    <ProtectedRoute permission="hotels.read">
+                      <PaymentMethodsPage />
+                    </ProtectedRoute>
+                  } />
                   <Route path="/services" element={
                     <ProtectedRoute permission="services.read">
                       <ServicesPage />
                     </ProtectedRoute>
                   } />
+                  <Route path="/songs" element={
+                    <ProtectedRoute permission="services.read">
+                      <SongsPage />
+                    </ProtectedRoute>
+                  } />
                   <Route path="/faqs" element={
                     <ProtectedRoute permission="faqs.read">
                       <FaqsPage />
+                    </ProtectedRoute>
+                  } />
+                  <Route path="/recommendations" element={
+                    <ProtectedRoute permission="faqs.read">
+                      <RecommendationsPage />
+                    </ProtectedRoute>
+                  } />
+                  <Route path="/promotions" element={
+                    <ProtectedRoute permission="services.read">
+                      <PromotionsPage />
                     </ProtectedRoute>
                   } />
                   <Route path="/oa-channels" element={
@@ -131,9 +190,34 @@ const AppContent: React.FC = () => {
                       <FaceUploadsPage />
                     </ProtectedRoute>
                   } />
+                  <Route path="/id-uploads" element={
+                    <ProtectedRoute permission="face_uploads.read">
+                      <IdUploadsPage />
+                    </ProtectedRoute>
+                  } />
                   <Route path="/hawkwise/failed-registrations" element={
                     <ProtectedRoute permission="face_uploads.read">
                       <HawkwiseFailedRegistrationsPage />
+                    </ProtectedRoute>
+                  } />
+                  <Route path="/cameras" element={
+                    <ProtectedRoute permission="face_uploads.read">
+                      <CamerasPage />
+                    </ProtectedRoute>
+                  } />
+                  <Route path="/guest-movements" element={
+                    <ProtectedRoute permission="face_uploads.read">
+                      <GuestMovementsPage />
+                    </ProtectedRoute>
+                  } />
+                  <Route path="/qrcodes" element={
+                    <ProtectedRoute permission="rooms.read">
+                      <RoomQrCodesPage />
+                    </ProtectedRoute>
+                  } />
+                  <Route path="/service-menu" element={
+                    <ProtectedRoute permission="services.read">
+                      <ServiceMenuPage />
                     </ProtectedRoute>
                   } />
                   <Route path="/reports" element={
@@ -145,6 +229,11 @@ const AppContent: React.FC = () => {
                   <Route path="/system" element={
                     <ProtectedRoute permission="system.manage">
                       <SystemPage />
+                    </ProtectedRoute>
+                  } />
+                  <Route path="/schedulers" element={
+                    <ProtectedRoute permission="system.manage">
+                      <SchedulersPage />
                     </ProtectedRoute>
                   } />
                   <Route path="/sync" element={<SyncPage />} />
@@ -169,7 +258,9 @@ const AppContent: React.FC = () => {
 const App: React.FC = () => {
   return (
     <QueryClientProvider client={queryClient}>
-      <AppContent />
+      <ThemeProvider>
+        <AppContent />
+      </ThemeProvider>
     </QueryClientProvider>
   );
 };

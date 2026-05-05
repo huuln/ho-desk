@@ -178,7 +178,7 @@ export const oaChannelsApi = {
    * Create new OA channel
    */
   async create(data: CreateOaChannelData): Promise<{ data: OaChannelDetail }> {
-    const response = await apiClient.post<EbotApiResponse<OaChannelDetail>>('/admin/oa/channels', data);
+    const response = await apiClient.post<EbotApiResponse<OaChannelDetail>>('/admin/oa/channels', { data });
     return { data: response.data.data };
   },
 
@@ -186,7 +186,7 @@ export const oaChannelsApi = {
    * Update OA channel
    */
   async update(id: number, data: UpdateOaChannelData): Promise<{ data: OaChannelDetail }> {
-    const response = await apiClient.put<EbotApiResponse<OaChannelDetail>>(`/admin/oa/channels/${id}`, data);
+    const response = await apiClient.put<EbotApiResponse<OaChannelDetail>>(`/admin/oa/channels/${id}`, { data });
     return { data: response.data.data };
   },
 
@@ -228,7 +228,7 @@ export const oaChannelsApi = {
   async attachHotel(oaId: number, data: AttachHotelData): Promise<{ data: OaChannelHotel }> {
     const response = await apiClient.post<EbotApiResponse<OaChannelHotel>>(
       `/admin/oa/channels/${oaId}/hotels`,
-      data
+      { data }
     );
     return { data: response.data.data };
   },

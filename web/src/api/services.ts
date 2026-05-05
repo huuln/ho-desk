@@ -1,5 +1,5 @@
 import apiClient from './client';
-import { Service } from '../types';
+import { Service, ServiceImage } from '../types';
 
 // eBot API Response format
 interface EbotApiResponse<T> {
@@ -104,5 +104,75 @@ export const servicesApi = {
 
   async delete(id: number): Promise<void> {
     await apiClient.delete(`/services/${id}`);
+  },
+
+  // ============================================
+  // SERVICE IMAGES
+  // ============================================
+
+  async getImages(serviceId: number): Promise<{ data: ServiceImage[] }> {
+    const response = await apiClient.get<EbotApiResponse<ServiceImage[]>>(
+      `/services/${serviceId}/images`
+    );
+    return { data: response.data.data || [] };
+  },
+
+  async getImage(serviceId: number, imageId: number): Promise<{ data: ServiceImage }> {
+    const response = await apiClient.get<EbotApiResponse<ServiceImage>>(
+      `/services/${serviceId}/images/${imageId}`
+    );
+    return { data: response.data.data };
+  },
+
+  async addImage(
+    serviceId: number,
+    data: { url: string; title?: string; isPrimary?: boolean; sortOrder?: number }
+  ): Promise<{ data: ServiceImage }> {
+    const response = await apiClient.post<EbotApiResponse<ServiceImage>>(
+      `/services/${serviceId}/images`,
+      { data }
+    );
+    return { data: response.data.data };
+  },
+
+  async addImagesBulk(
+    serviceId: number,
+    images: Array<{ url: string; title?: string; isPrimary?: boolean }>
+  ): Promise<{ data: ServiceImage[] }> {
+    const response = await apiClient.post<EbotApiResponse<ServiceImage[]>>(
+      `/services/${serviceId}/images/bulk`,
+      { data: { images } }
+    );
+    return { data: response.data.data };
+  },
+
+  async updateImage(
+    serviceId: number,
+    imageId: number,
+    data: { title?: string; isPrimary?: boolean; sortOrder?: number }
+  ): Promise<{ data: ServiceImage }> {
+    const response = await apiClient.put<EbotApiResponse<ServiceImage>>(
+      `/services/${serviceId}/images/${imageId}`,
+      { data }
+    );
+    return { data: response.data.data };
+  },
+
+  async setPrimaryImage(serviceId: number, imageId: number): Promise<{ data: ServiceImage }> {
+    const response = await apiClient.patch<EbotApiResponse<ServiceImage>>(
+      `/services/${serviceId}/images/${imageId}/primary`
+    );
+    return { data: response.data.data };
+  },
+
+  async deleteImage(serviceId: number, imageId: number): Promise<void> {
+    await apiClient.delete(`/services/${serviceId}/images/${imageId}`);
+  },
+
+  async deleteAllImages(serviceId: number): Promise<{ deletedCount: number }> {
+    const response = await apiClient.delete<EbotApiResponse<{ deletedCount: number }>>(
+      `/services/${serviceId}/images`
+    );
+    return response.data.data;
   },
 };

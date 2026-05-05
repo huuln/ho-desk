@@ -1,14 +1,20 @@
 import React, { useState } from 'react';
-import { Table, Space, Button, Modal, Form, Input, Select, message, Descriptions, Tag } from 'antd';
-import { EditOutlined, EyeOutlined, CheckCircleOutlined } from '@ant-design/icons';
+import { Table, Space, Button, Modal, Form, Input, Select, message, Descriptions, Tag, Tabs, Spin } from 'antd';
+import { EditOutlined, EyeOutlined, CheckCircleOutlined, CalendarOutlined } from '@ant-design/icons';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { customersApi, CustomerFilters } from '../api/customers';
-import { Customer } from '../types';
+import { bookingsApi } from '../api/bookings';
+import { Customer, Booking } from '../types';
 import { useHotel } from '../contexts/HotelContext';
 import { useAuth } from '../contexts/AuthContext';
 import { PageHeader } from '../components/common';
+import StatusBadge from '../components/common/StatusBadge';
 import type { ColumnsType } from 'antd/es/table';
+
+const fmtDate = (d?: string) => d ? d.substring(0, 10) : '-';
+const fmtAmount = (a?: string | number) =>
+  a ? Number(a).toLocaleString('vi-VN') + ' ₫' : '-';
 
 const CustomersPage: React.FC = () => {
   const [filters, setFilters] = useState<CustomerFilters>({});
@@ -16,23 +22,29 @@ const CustomersPage: React.FC = () => {
   const [isVerifyModalOpen, setIsVerifyModalOpen] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
+  const [detailTab, setDetailTab] = useState('info');
   const [form] = Form.useForm();
   const [verifyForm] = Form.useForm();
   const { selectedHotelId } = useHotel();
   const { hasPermission, canEditHotel } = useAuth();
   const { t } = useTranslation();
 
-  // Check hotel-level permissions
   const canEdit = canEditHotel(selectedHotelId);
   const queryClient = useQueryClient();
 
-  // Filter customers by eBot hotel ID when hotel is selected
   const { data, isLoading } = useQuery({
     queryKey: ['customers', selectedHotelId, filters],
     queryFn: () => customersApi.list({
       ...filters,
       ...(selectedHotelId ? { hotelId: selectedHotelId } : {})
     }),
+  });
+
+  // Fetch bookings for selected customer - only when "bookings" tab is active
+  const { data: customerBookings, isLoading: bookingsLoading } = useQuery({
+    queryKey: ['customerBookings', selectedCustomer?.id],
+    queryFn: () => bookingsApi.getByCustomer(selectedCustomer!.id, selectedHotelId ?? undefined),
+    enabled: !!selectedCustomer && detailTab === 'bookings',
   });
 
   const createMutation = useMutation({
@@ -101,6 +113,60 @@ const CustomersPage: React.FC = () => {
     setIsVerifyModalOpen(true);
   };
 
+  const handleOpenDetail = (customer: Customer) => {
+    setSelectedCustomer(customer);
+    setDetailTab('info');
+  };
+
+  const bookingColumns: ColumnsType<Booking> = [
+    {
+      title: 'Booking',
+      dataIndex: 'bookingReference',
+      key: 'bookingReference',
+      render: (ref: string) => <span style={{ fontFamily: 'monospace', fontWeight: 500 }}>{ref}</span>,
+    },
+    {
+      title: 'Check-in',
+      dataIndex: 'checkInDate',
+      key: 'checkInDate',
+      render: fmtDate,
+      width: 100,
+    },
+    {
+      title: 'Check-out',
+      dataIndex: 'checkOutDate',
+      key: 'checkOutDate',
+      render: fmtDate,
+      width: 100,
+    },
+    {
+      title: 'Đêm',
+      dataIndex: 'numNights',
+      key: 'numNights',
+      width: 55,
+      align: 'center',
+    },
+    {
+      title: 'Trạng thái',
+      dataIndex: 'bookingStatus',
+      key: 'bookingStatus',
+      render: (s: string) => <StatusBadge status={s} type="booking" />,
+    },
+    {
+      title: 'Thanh toán',
+      dataIndex: 'paymentStatus',
+      key: 'paymentStatus',
+      render: (s: string) => <StatusBadge status={s} type="payment" />,
+    },
+    {
+      title: 'Tổng tiền',
+      dataIndex: 'totalAmount',
+      key: 'totalAmount',
+      align: 'right',
+      render: fmtAmount,
+    },
+  ];
+
   const columns: ColumnsType<Customer> = [
     {
       title: t('customers.name'),
@@ -136,7 +202,7 @@ const CustomersPage: React.FC = () => {
       width: 200,
       render: (_, record) => (
         <Space>
-          <Button type="text" icon={<EyeOutlined />} onClick={() => setSelectedCustomer(record)} />
+          <Button type="text" icon={<EyeOutlined />} onClick={() => handleOpenDetail(record)} />
           {hasPermission('customers.update') && canEdit && (
             <Button type="text" icon={<EditOutlined />} onClick={() => handleOpenModal(record)} />
           )}
@@ -251,25 +317,87 @@ const CustomersPage: React.FC = () => {
 
       {/* Detail Modal */}
       <Modal
-        title={t('customers.customerDetails')}
+        title={
+          selectedCustomer
+            ? `${selectedCustomer.firstname} ${selectedCustomer.lastname}`
+            : t('customers.customerDetails')
+        }
         open={!!selectedCustomer && !isVerifyModalOpen}
         onCancel={() => setSelectedCustomer(null)}
         footer={null}
-        width={600}
+        width={860}
       >
         {selectedCustomer && (
-          <Descriptions column={2} bordered>
-            <Descriptions.Item label={t('customers.name')}>{selectedCustomer.firstname} {selectedCustomer.lastname}</Descriptions.Item>
-            <Descriptions.Item label={t('customers.email')}>{selectedCustomer.email || '-'}</Descriptions.Item>
-            <Descriptions.Item label={t('customers.phone')}>{selectedCustomer.phone || '-'}</Descriptions.Item>
-            <Descriptions.Item label={t('customers.nationality')}>{selectedCustomer.nationality || '-'}</Descriptions.Item>
-            <Descriptions.Item label={t('customers.idType')}>{selectedCustomer.idType || '-'}</Descriptions.Item>
-            <Descriptions.Item label={t('customers.idNumber')}>{selectedCustomer.idNumber || '-'}</Descriptions.Item>
-            <Descriptions.Item label={t('customers.idVerified')}>
-              {selectedCustomer.idVerified ? <Tag color="green">{t('common.yes')}</Tag> : <Tag color="orange">{t('common.no')}</Tag>}
-            </Descriptions.Item>
-            <Descriptions.Item label={t('customers.address')} span={2}>{selectedCustomer.address || '-'}</Descriptions.Item>
-          </Descriptions>
+          <Tabs
+            activeKey={detailTab}
+            onChange={setDetailTab}
+            items={[
+              {
+                key: 'info',
+                label: t('customers.customerDetails'),
+                children: (
+                  <Descriptions column={2} bordered size="small">
+                    <Descriptions.Item label={t('customers.name')}>
+                      {selectedCustomer.firstname} {selectedCustomer.lastname}
+                    </Descriptions.Item>
+                    <Descriptions.Item label={t('customers.email')}>
+                      {selectedCustomer.email || '-'}
+                    </Descriptions.Item>
+                    <Descriptions.Item label={t('customers.phone')}>
+                      {selectedCustomer.phone || '-'}
+                    </Descriptions.Item>
+                    <Descriptions.Item label={t('customers.nationality')}>
+                      {selectedCustomer.nationality || '-'}
+                    </Descriptions.Item>
+                    <Descriptions.Item label={t('customers.idType')}>
+                      {selectedCustomer.idType || '-'}
+                    </Descriptions.Item>
+                    <Descriptions.Item label={t('customers.idNumber')}>
+                      {selectedCustomer.idNumber || '-'}
+                    </Descriptions.Item>
+                    <Descriptions.Item label={t('customers.idVerified')}>
+                      {selectedCustomer.idVerified
+                        ? <Tag color="green">{t('common.yes')}</Tag>
+                        : <Tag color="orange">{t('common.no')}</Tag>}
+                    </Descriptions.Item>
+                    <Descriptions.Item label={t('customers.address')} span={2}>
+                      {selectedCustomer.address || '-'}
+                    </Descriptions.Item>
+                  </Descriptions>
+                ),
+              },
+              {
+                key: 'bookings',
+                label: (
+                  <span>
+                    <CalendarOutlined style={{ marginRight: 6 }} />
+                    Lịch sử booking
+                    {customerBookings && (
+                      <Tag color="blue" style={{ marginLeft: 8, fontSize: 11 }}>
+                        {customerBookings.data.total}
+                      </Tag>
+                    )}
+                  </span>
+                ),
+                children: (
+                  <Spin spinning={bookingsLoading}>
+                    <Table<Booking>
+                      columns={bookingColumns}
+                      dataSource={customerBookings?.data.items || []}
+                      rowKey="id"
+                      size="small"
+                      pagination={
+                        (customerBookings?.data.total ?? 0) > 20
+                          ? { pageSize: 20, size: 'small', showTotal: (n) => `${n} booking` }
+                          : false
+                      }
+                      locale={{ emptyText: 'Khách chưa có booking nào' }}
+                    />
+                  </Spin>
+                ),
+              },
+            ]}
+          />
         )}
       </Modal>
     </>

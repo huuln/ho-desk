@@ -41,7 +41,7 @@ const { TextArea } = Input;
 
 const FaqsPage: React.FC = () => {
   const { t } = useTranslation();
-  const { selectedHotelId, hotels, getSelectedPmsHotelId } = useHotel();
+  const { selectedHotelId, hotels } = useHotel();
   const { hasPermission, canEditHotel, canDeleteHotel } = useAuth();
 
   // Check hotel-level permissions
@@ -56,14 +56,11 @@ const FaqsPage: React.FC = () => {
   const [form] = Form.useForm();
   const [pagination, setPagination] = useState({ current: 1, pageSize: 20 });
 
-  // FAQs use PMS hotel ID (sourcePmsId), not eBot hotels.id
-  const pmsHotelId = getSelectedPmsHotelId();
-
   const { data, isLoading, refetch } = useQuery({
-    queryKey: ['faqs', pmsHotelId, pagination, searchText],
+    queryKey: ['faqs', selectedHotelId, pagination, searchText],
     queryFn: () =>
       faqsApi.list({
-        hotelId: pmsHotelId || undefined,
+        hotelId: selectedHotelId || undefined,
         page: pagination.current,
         limit: pagination.pageSize,
         search: searchText || undefined,
@@ -112,8 +109,7 @@ const FaqsPage: React.FC = () => {
   const handleCreate = () => {
     setEditingRecord(null);
     form.resetFields();
-    // eBot uses hotelId (PMS hotel_id) and active
-    form.setFieldsValue({ hotelId: pmsHotelId, active: true, langId: 1 });
+    form.setFieldsValue({ hotelId: selectedHotelId, active: true, langId: 1 });
     setIsModalOpen(true);
   };
 
@@ -140,10 +136,9 @@ const FaqsPage: React.FC = () => {
     deleteMutation.mutate(id);
   };
 
-  // FAQs store PMS hotel_id (sourcePmsId), so lookup by that
-  const getHotelName = (pmsHotelId: number) => {
-    const hotel = hotels.find((h) => h.sourcePmsId === pmsHotelId);
-    return hotel?.hotelName || `Hotel #${pmsHotelId}`;
+  const getHotelName = (hotelId: number) => {
+    const hotel = hotels.find((h) => h.id === hotelId);
+    return hotel?.hotelName || `Hotel #${hotelId}`;
   };
 
   const columns = [

@@ -73,11 +73,23 @@ export interface AuthTokens {
   refreshToken: string;
 }
 
+// Floor types
+export interface Floor {
+  id: number;
+  ebotHotelId: number;
+  floorNumber: number;
+  floorName?: string | null;
+  description?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
 // Hotel types
 export interface Hotel {
   id: number;
   hotelCode: string;
   hotelName: string;
+  shortHotels: string;
   hotelNameEn?: string;
   hotelNameVi?: string;
   address?: string;
@@ -99,6 +111,20 @@ export interface Hotel {
   sourceHotelId?: string;    // External hotel ID in source PMS
   sourcePms?: string;        // PMS type (qloapps, onepms, etc.)
   hotelGroupId?: number;
+  // Auto payment config
+  autoPaymentRequest?: boolean;
+  autoPaymentMethod?: 'vietqr' | 'payoo';
+  defaultDepositPercentage?: number;
+  autoPaymentDelaySeconds?: number;
+  // Auto cancel config
+  autoCancelUnpaidEnabled?: boolean;
+  autoCancelTimeoutMinutes?: number;
+  // F&B / Spa external config
+  isFnbExternal?: boolean;
+  isSpaExternal?: boolean;
+  fnbOrderUrl?: string;
+  spaOrderUrl?: string;
+  floors?: Floor[];
   createdAt: string;
   updatedAt: string;
 }
@@ -146,9 +172,13 @@ export interface Booking {
   discountAmount?: string;
   depositAmount: string;
   depositPaid: boolean;
+  autoPaymentStatus?: 'not_sent' | 'scheduled' | 'sent' | 'failed';
+  autoPaymentSentAt?: string;
+  autoPaymentError?: string;
   refundAmount?: string;
   currency: string;
   specialRequests?: string;
+  internalNotes?: string;
   channelSource?: ChannelSource;
   channelName?: string;
   actualCheckIn?: string;
@@ -192,12 +222,18 @@ export type RoomStatus = 'available' | 'occupied' | 'maintenance' | 'cleaning';
 export interface Room {
   id: number;
   roomNumber: string;
+  roomName?: string | null;
   ebotRoomTypeId: number;
   ebotHotelId: number;
-  floor?: string;
+  floor?: number | null;
+  floorId?: number | null;
+  floorName?: string | null;
+  building?: string | null;
   status: RoomStatus;
   isActive: boolean;
-  notes?: string;
+  isSmoking?: boolean;
+  isAccessible?: boolean;
+  notes?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -247,6 +283,24 @@ export interface RoomWithType extends Room {
   roomType?: RoomType;
 }
 
+// Service Image types
+export interface ServiceImage {
+  id: number;
+  ebotServiceId: number;
+  url: string;
+  title?: string;
+  isPrimary: boolean;
+  sortOrder: number;
+  source?: string;
+  metadata?: {
+    width?: number;
+    height?: number;
+    format?: string;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
 // Service types
 export interface Service {
   id: number;
@@ -260,6 +314,7 @@ export interface Service {
   currency?: string;
   unit?: string;
   isActive: boolean;
+  images?: ServiceImage[];
   createdAt: string;
   updatedAt: string;
 }
@@ -360,6 +415,53 @@ export interface BookingPaymentsSummary {
   }>;
 }
 
+// Special Request types (chatbot special requests for a booking)
+export interface SpecialRequest {
+  id: number;
+  ebotBookingId: number;
+  requestType: string | null;
+  content: string;
+  status: string | null;
+  handledBy: string | null;
+  handledAt: string | null;
+  notes: string | null;
+  platformUserId: string | null;
+  channel: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+// Housekeeping Request types (chatbot housekeeping requests for a booking)
+export interface HousekeepingRequest {
+  id: number;
+  ebotBookingId: number;
+  requestType: string;
+  requestedAt: string;
+  requestedVia: string;
+  dndUntilTime: string | null;
+  status: string;
+  notes: string | null;
+  completedAt: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+// Bill Issue types (chatbot bill issues for a booking)
+export interface BillIssue {
+  id: number;
+  ebotBookingId: number;
+  reportedByChannelId: number | null;
+  issueType: string;
+  description: string;
+  reportedAt: string;
+  status: string;
+  assignedTo: string | null;
+  resolutionNotes: string | null;
+  resolvedAt: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
 // FAQ types - matches eBot FaqResponseDto
 export interface FAQ {
   id: number;
@@ -371,6 +473,28 @@ export interface FAQ {
   active: boolean | null;  // eBot uses active (not isActive)
   dateAdd: string | null;
   dateUpd: string | null;
+}
+
+// Recommendation types - matches eBot RecommendationResponseDto
+export interface Recommendation {
+  id: number;
+  ebotHotelId: number;
+  category: string;
+  name: string;
+  description: string | null;
+  address: string | null;
+  distanceKm: number | null;
+  rating: number | null;
+  priceRange: string | null;
+  openingHours: string | null;
+  phone: string | null;
+  website: string | null;
+  googleMapsUrl: string | null;
+  imageUrl: string | null;
+  isActive: boolean;
+  displayOrder: number;
+  createdAt: string | null;
+  updatedAt: string | null;
 }
 
 // Audit log types - matches eBot AuditLogResponseDto
@@ -419,6 +543,8 @@ export interface DashboardSummary {
     total_bookings: number;
     total_customers: number;
     total_rooms: number;
+    occupancy_rate: number;       // % = checked_in / total_rooms * 100
+    pending_actions: number;      // confirmed + awaiting payment
   };
   today: {
     check_ins: number;
@@ -427,7 +553,23 @@ export interface DashboardSummary {
   bookings_by_status: {
     confirmed: number;
     checked_in: number;
+    pending: number;
+    cancelled: number;
+    no_show: number;
   };
+  bookings_by_channel: {
+    name: string;
+    value: number;
+  }[];
+  bookings_by_payment: {
+    name: string;
+    value: number;
+  }[];
+  trend_7days: {
+    date: string;       // "18/04"
+    check_ins: number;
+    check_outs: number;
+  }[];
   generated_at: string;
 }
 
@@ -484,4 +626,48 @@ export interface PmsSystem {
   hotelsCount: number;
   createdAt: string | null;
   updatedAt: string | null;
+}
+
+export interface PaymentMethodBankInfo {
+  bankBin: string;
+  accountNumber: string;
+  accountName: string;
+  bankName?: string;
+}
+
+export interface PaymentMethod {
+  id: number;
+  ebotHotelId: number | null;
+  sourcePaymentMethodId: string;
+  name: string;
+  type: string | null;
+  bankInfo: PaymentMethodBankInfo | null;
+  isActive: boolean;
+  sortOrder: number;
+  syncedAt: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface Promotion {
+  id: number;
+  ebotHotelId: number | null;
+  promotionCode: string;
+  promotionName: string;
+  discountType: string;
+  discountValue: string;
+  minNights: number | null;
+  minAmount: string | null;
+  maxDiscount: string | null;
+  startDate: string;
+  endDate: string;
+  applicableDays: string | null;
+  applicableRoomTypes: string | null;
+  isActive: boolean;
+  description: string | null;
+  usageLimit: number | null;
+  usageCount: number | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  hotelName?: string;
 }

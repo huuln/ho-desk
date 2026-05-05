@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
-import { Table, Space, Button, Modal, Form, Input, Select, message, Popconfirm, Descriptions, Tag, Checkbox, Tooltip } from 'antd';
-import { EditOutlined, DeleteOutlined, EyeOutlined, KeyOutlined, BankOutlined, CheckCircleOutlined, CloseCircleOutlined } from '@ant-design/icons';
+import { Table, Space, Button, Modal, Form, Input, Select, message, Popconfirm, Descriptions, Tag, Checkbox, Tooltip, Alert, Typography } from 'antd';
+import { EditOutlined, DeleteOutlined, EyeOutlined, KeyOutlined, BankOutlined, CheckCircleOutlined, CloseCircleOutlined, CopyOutlined } from '@ant-design/icons';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { usersApi, UserResponse, UserRole, UserStatus, CreateUserData, UpdateUserData, HotelPermission } from '../api/users';
@@ -29,6 +29,13 @@ const UsersPage: React.FC = () => {
   const [resetPasswordUserId, setResetPasswordUserId] = useState<string | null>(null);
   const [assignHotelsUserId, setAssignHotelsUserId] = useState<string | null>(null);
   const [hotelPermissions, setHotelPermissions] = useState<HotelPermissionState>({});
+  const [passwordResultVisible, setPasswordResultVisible] = useState(false);
+  const [passwordResultData, setPasswordResultData] = useState<{
+    email: string;
+    password: string;
+    action: 'create' | 'reset';
+  } | null>(null);
+  const [pendingPassword, setPendingPassword] = useState('');
   const [form] = Form.useForm();
   const [resetPasswordForm] = Form.useForm();
   const { hasPermission } = useAuth();
@@ -48,10 +55,15 @@ const UsersPage: React.FC = () => {
 
   const createMutation = useMutation({
     mutationFn: (data: CreateUserData) => usersApi.create(data),
-    onSuccess: () => {
-      message.success(t('users.createSuccess'));
+    onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ['users'] });
       handleCloseModal();
+      setPasswordResultData({
+        email: result?.data?.email || form.getFieldValue('email') || '',
+        password: pendingPassword,
+        action: 'create',
+      });
+      setPasswordResultVisible(true);
     },
     onError: () => {
       message.error(t('users.createError'));
@@ -86,10 +98,17 @@ const UsersPage: React.FC = () => {
     mutationFn: ({ id, newPassword }: { id: string; newPassword: string }) =>
       usersApi.resetPassword(id, { newPassword }),
     onSuccess: () => {
-      message.success(t('users.resetPasswordSuccess'));
+      const newPassword = resetPasswordForm.getFieldValue('newPassword');
+      const user = users.find((u) => u.id === resetPasswordUserId);
       setIsResetPasswordModalOpen(false);
       setResetPasswordUserId(null);
       resetPasswordForm.resetFields();
+      setPasswordResultData({
+        email: user?.email || '',
+        password: newPassword,
+        action: 'reset',
+      });
+      setPasswordResultVisible(true);
     },
     onError: () => {
       message.error(t('users.resetPasswordError'));
@@ -143,6 +162,7 @@ const UsersPage: React.FC = () => {
       };
       updateMutation.mutate({ id: editingUser.id, data: updateData });
     } else {
+      setPendingPassword((values as CreateUserData).password);
       createMutation.mutate(values as CreateUserData);
     }
   };
@@ -788,6 +808,64 @@ const UsersPage: React.FC = () => {
           pagination={false}
           scroll={{ y: 400 }}
         />
+      </Modal>
+
+      {/* Password Result Modal */}
+      <Modal
+        title={
+          passwordResultData?.action === 'create'
+            ? t('users.passwordResult.createTitle')
+            : t('users.passwordResult.resetTitle')
+        }
+        open={passwordResultVisible}
+        onCancel={() => {
+          setPasswordResultVisible(false);
+          setPasswordResultData(null);
+          setPendingPassword('');
+        }}
+        footer={
+          <Button
+            type="primary"
+            onClick={() => {
+              setPasswordResultVisible(false);
+              setPasswordResultData(null);
+              setPendingPassword('');
+            }}
+          >
+            {t('users.passwordResult.done')}
+          </Button>
+        }
+        width={480}
+        closable={false}
+        maskClosable={false}
+      >
+        {passwordResultData && (
+          <div>
+            <div style={{ marginBottom: 16 }}>
+              <div style={{ display: 'flex', alignItems: 'center', marginBottom: 12, gap: 8 }}>
+                <Typography.Text strong style={{ width: 80 }}>{t('users.passwordResult.email')}:</Typography.Text>
+                <Typography.Text copyable={{ text: passwordResultData.email, icon: <CopyOutlined /> }}>
+                  {passwordResultData.email}
+                </Typography.Text>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Typography.Text strong style={{ width: 80 }}>{t('users.passwordResult.password')}:</Typography.Text>
+                <Typography.Text
+                  copyable={{ text: passwordResultData.password, icon: <CopyOutlined /> }}
+                  code
+                  style={{ fontSize: 16 }}
+                >
+                  {passwordResultData.password}
+                </Typography.Text>
+              </div>
+            </div>
+            <Alert
+              message={t('users.passwordResult.warning')}
+              type="warning"
+              showIcon
+            />
+          </div>
+        )}
       </Modal>
     </>
   );

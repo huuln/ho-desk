@@ -58,6 +58,7 @@ const { TextArea } = Input;
 
 // Status config with colors
 const statusConfig: Record<LeadStatus, { color: string; icon: React.ReactNode; label: string }> = {
+  new: { color: '#8b5cf6', icon: <UserOutlined />, label: 'New' },
   active: { color: '#10b981', icon: <CheckCircleOutlined />, label: 'Active' },
   inactive: { color: '#6b7280', icon: <CloseCircleOutlined />, label: 'Inactive' },
   converted: { color: '#3b82f6', icon: <SwapOutlined />, label: 'Converted' },

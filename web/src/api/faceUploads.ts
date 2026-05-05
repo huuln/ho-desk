@@ -10,6 +10,12 @@ interface EbotApiResponse<T> {
     duration: number;
     version: string;
   };
+  pagination?: {
+    page: number;
+    limit: number;
+    totalItems: number;
+    totalPages: number;
+  };
 }
 
 // Match status
@@ -84,13 +90,14 @@ export const faceUploadsApi = {
     if (filters.sortBy) params.append('sortBy', filters.sortBy);
     if (filters.sortOrder) params.append('sortOrder', filters.sortOrder);
 
-    const response = await apiClient.get<EbotApiResponse<{ items: FaceUpload[]; total: number; page: number; limit: number }>>(`/face-uploads?${params}`);
+    const response = await apiClient.get<EbotApiResponse<FaceUpload[]>>(`/face-uploads?${params}`);
+    const pagination = response.data.pagination;
     return {
       data: {
-        items: response.data.data?.items || [],
-        total: response.data.data?.total || 0,
-        page: response.data.data?.page || 1,
-        limit: response.data.data?.limit || 20,
+        items: Array.isArray(response.data.data) ? response.data.data : [],
+        total: pagination?.totalItems || 0,
+        page: pagination?.page || 1,
+        limit: pagination?.limit || 20,
       },
     };
   },

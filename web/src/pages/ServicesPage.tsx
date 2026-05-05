@@ -17,7 +17,16 @@ import {
   Col,
   Tooltip,
   Switch,
+  Image,
+  Avatar,
+  Spin,
+  Empty,
+  Badge,
+  Drawer,
+  Checkbox,
+  Upload,
 } from 'antd';
+import type { UploadFile, UploadProps } from 'antd';
 import {
   PlusOutlined,
   EditOutlined,
@@ -27,17 +36,25 @@ import {
   HomeOutlined,
   CheckCircleOutlined,
   CloseCircleOutlined,
+  PictureOutlined,
+  StarFilled,
+  StarOutlined,
+  InboxOutlined,
 } from '@ant-design/icons';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { servicesApi } from '../api';
-import { Service } from '../types';
+import { servicesApi, uploadApi } from '../api';
+import { Service, ServiceImage } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { useHotel } from '../contexts/HotelContext';
 import { PageHeader, EmptyState } from '../components/common';
 
 const { Text } = Typography;
 const { TextArea } = Input;
+const { Dragger } = Upload;
+
+// Placeholder image
+const PLACEHOLDER_IMAGE = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iODAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCA4MCA2MCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iODAiIGhlaWdodD0iNjAiIGZpbGw9IiNGMEYwRjAiLz48cGF0aCBkPSJNMzIgMjRIMjhDMjYuODk1NCAyNCAyNiAyNC44OTU0IDI2IDI2VjM0QzI2IDM1LjEwNDYgMjYuODk1NCAzNiAyOCAzNkg1MkM1My4xMDQ2IDM2IDU0IDM1LjEwNDYgNTQgMzRWMjZDNTQgMjQuODk1NCA1My4xMDQ2IDI0IDUyIDI0SDQ4IiBzdHJva2U9IiNCRkJGQkYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PGNpcmNsZSBjeD0iNDAiIGN5PSIyNCIgcj0iNCIgc3Ryb2tlPSIjQkZCRkJGIiBzdHJva2Utd2lkdGg9IjIiLz48L3N2Zz4=';
 
 const ServicesPage: React.FC = () => {
   const { hasPermission, canEditHotel, canDeleteHotel } = useAuth();
@@ -54,6 +71,14 @@ const ServicesPage: React.FC = () => {
   const [editingRecord, setEditingRecord] = useState<Service | null>(null);
   const [form] = Form.useForm();
   const [pagination, setPagination] = useState({ current: 1, pageSize: 20 });
+
+  // Image gallery state
+  const [imageDrawerOpen, setImageDrawerOpen] = useState(false);
+  const [selectedService, setSelectedService] = useState<Service | null>(null);
+  const [addImageModalOpen, setAddImageModalOpen] = useState(false);
+  const [addImageForm] = Form.useForm();
+  const [uploadFileList, setUploadFileList] = useState<UploadFile[]>([]);
+  const [uploadedUrl, setUploadedUrl] = useState<string>('');
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: ['services', selectedHotelId, pagination, searchText, categoryFilter],
@@ -106,6 +131,57 @@ const ServicesPage: React.FC = () => {
     },
   });
 
+  // Query for service images
+  const { data: imagesData, isLoading: imagesLoading, refetch: refetchImages } = useQuery({
+    queryKey: ['serviceImages', selectedService?.id],
+    queryFn: () => servicesApi.getImages(selectedService!.id),
+    enabled: !!selectedService?.id,
+  });
+
+  // Add image mutation
+  const addImageMutation = useMutation({
+    mutationFn: ({ serviceId, data }: { serviceId: number; data: { url: string; title?: string; isPrimary?: boolean } }) =>
+      servicesApi.addImage(serviceId, data),
+    onSuccess: () => {
+      message.success(t('services.addImageSuccess'));
+      setAddImageModalOpen(false);
+      addImageForm.resetFields();
+      setUploadFileList([]);
+      setUploadedUrl('');
+      refetchImages();
+      queryClient.invalidateQueries({ queryKey: ['services'] });
+    },
+    onError: (error: any) => {
+      message.error(error.response?.data?.error?.message || t('services.addImageError'));
+    },
+  });
+
+  // Set primary image mutation
+  const setPrimaryMutation = useMutation({
+    mutationFn: ({ serviceId, imageId }: { serviceId: number; imageId: number }) =>
+      servicesApi.setPrimaryImage(serviceId, imageId),
+    onSuccess: () => {
+      message.success(t('services.setPrimarySuccess'));
+      refetchImages();
+    },
+    onError: (error: any) => {
+      message.error(error.response?.data?.error?.message || t('services.setPrimaryError'));
+    },
+  });
+
+  // Delete image mutation
+  const deleteImageMutation = useMutation({
+    mutationFn: ({ serviceId, imageId }: { serviceId: number; imageId: number }) =>
+      servicesApi.deleteImage(serviceId, imageId),
+    onSuccess: () => {
+      message.success(t('services.deleteImageSuccess'));
+      refetchImages();
+    },
+    onError: (error: any) => {
+      message.error(error.response?.data?.error?.message || t('services.deleteImageError'));
+    },
+  });
+
   const handleCreate = () => {
     setEditingRecord(null);
     form.resetFields();
@@ -129,6 +205,81 @@ const ServicesPage: React.FC = () => {
 
   const handleDelete = (id: number) => {
     deleteMutation.mutate(id);
+  };
+
+  // Image gallery handlers
+  const handleOpenImageGallery = (record: Service) => {
+    setSelectedService(record);
+    setImageDrawerOpen(true);
+  };
+
+  const handleCloseImageGallery = () => {
+    setImageDrawerOpen(false);
+    setSelectedService(null);
+  };
+
+  const handleAddImage = (values: { title?: string; isPrimary?: boolean }) => {
+    if (selectedService && uploadedUrl) {
+      addImageMutation.mutate({
+        serviceId: selectedService.id,
+        data: { url: uploadedUrl, title: values.title, isPrimary: values.isPrimary },
+      });
+    } else {
+      message.error(t('services.pleaseUploadImage'));
+    }
+  };
+
+  // Handle file upload
+  const handleUpload: UploadProps['customRequest'] = async (options) => {
+    const { file, onSuccess, onError, onProgress } = options;
+    try {
+      onProgress?.({ percent: 30 });
+      const response = await uploadApi.uploadImage(file as File);
+      onProgress?.({ percent: 100 });
+      // Store relative path: services/{serviceId}/{filename} (same pattern as face/CCCD)
+      setUploadedUrl(`services/${selectedService?.id}/${response.data.filename}`);
+      onSuccess?.(response.data);
+      message.success(t('services.uploadSuccess'));
+    } catch (error: any) {
+      onError?.(error);
+      message.error(t('services.uploadError') + ': ' + (error.message || ''));
+    }
+  };
+
+  // Handle file list change
+  const handleUploadChange: UploadProps['onChange'] = ({ fileList }) => {
+    const latestFile = fileList.slice(-1);
+    setUploadFileList(latestFile);
+    if (latestFile.length === 0) {
+      setUploadedUrl('');
+    }
+  };
+
+  // Reset upload state when modal closes
+  const handleCloseAddImageModal = () => {
+    setAddImageModalOpen(false);
+    addImageForm.resetFields();
+    setUploadFileList([]);
+    setUploadedUrl('');
+  };
+
+  const handleSetPrimary = (imageId: number) => {
+    if (selectedService) {
+      setPrimaryMutation.mutate({ serviceId: selectedService.id, imageId });
+    }
+  };
+
+  const handleDeleteImage = (imageId: number) => {
+    if (selectedService) {
+      deleteImageMutation.mutate({ serviceId: selectedService.id, imageId });
+    }
+  };
+
+  // Get primary image for a service
+  const getPrimaryImage = (record: Service): string | null => {
+    if (!record.images?.length) return null;
+    const primary = record.images.find((img) => img.isPrimary) || record.images[0];
+    return primary?.url || null;
   };
 
   const getHotelName = (hotelId: number) => {
@@ -165,7 +316,31 @@ const ServicesPage: React.FC = () => {
       title: 'ID',
       dataIndex: 'id',
       key: 'id',
-      width: 80,
+      width: 60,
+    },
+    {
+      title: '',
+      key: 'image',
+      width: 100,
+      render: (_: unknown, record: Service) => {
+        const imageUrl = getPrimaryImage(record);
+        const imageCount = record.images?.length || 0;
+        return (
+          <Badge count={imageCount} size="small" offset={[-5, 5]}>
+            <Avatar
+              shape="square"
+              size={60}
+              src={imageUrl}
+              icon={!imageUrl && <PictureOutlined />}
+              style={{
+                cursor: 'pointer',
+                backgroundColor: imageUrl ? undefined : '#f0f0f0',
+              }}
+              onClick={() => handleOpenImageGallery(record)}
+            />
+          </Badge>
+        );
+      },
     },
     {
       title: t('services.serviceName'),
@@ -221,7 +396,7 @@ const ServicesPage: React.FC = () => {
       title: t('services.description'),
       dataIndex: 'description',
       key: 'description',
-      width: 250,
+      width: 200,
       ellipsis: true,
       render: (text: string) => (
         <Tooltip title={text}>
@@ -248,9 +423,16 @@ const ServicesPage: React.FC = () => {
     {
       title: t('common.actions'),
       key: 'actions',
-      width: 120,
+      width: 150,
       render: (_: any, record: Service) => (
         <Space>
+          <Tooltip title={t('services.manageImages')}>
+            <Button
+              type="text"
+              icon={<PictureOutlined />}
+              onClick={() => handleOpenImageGallery(record)}
+            />
+          </Tooltip>
           {hasPermission('services.update') && canEdit && (
             <Tooltip title={t('common.edit')}>
               <Button type="text" icon={<EditOutlined />} onClick={() => handleEdit(record)} />
@@ -472,6 +654,180 @@ const ServicesPage: React.FC = () => {
                 loading={createMutation.isPending || updateMutation.isPending}
               >
                 {editingRecord ? t('common.update') : t('common.create')}
+              </Button>
+            </Space>
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      {/* Image Gallery Drawer */}
+      <Drawer
+        title={
+          <Space>
+            <PictureOutlined />
+            <span>{t('services.imageGallery.title', { serviceName: selectedService?.serviceName })}</span>
+          </Space>
+        }
+        placement="right"
+        width={Math.min(600, window.innerWidth - 24)}
+        open={imageDrawerOpen}
+        onClose={handleCloseImageGallery}
+        extra={
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            onClick={() => setAddImageModalOpen(true)}
+          >
+            {t('services.imageGallery.addImage')}
+          </Button>
+        }
+      >
+        {imagesLoading ? (
+          <div style={{ textAlign: 'center', padding: 40 }}>
+            <Spin size="large" />
+          </div>
+        ) : !imagesData?.data?.length ? (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={t('services.imageGallery.noImages')}
+          >
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => setAddImageModalOpen(true)}
+            >
+              {t('services.imageGallery.addFirstImage')}
+            </Button>
+          </Empty>
+        ) : (
+          <Row gutter={[16, 16]}>
+            {imagesData.data.map((img: ServiceImage) => (
+              <Col xs={24} sm={12} key={img.id}>
+                <Card
+                  hoverable
+                  cover={
+                    <div style={{ position: 'relative' }}>
+                      <Image
+                        src={img.url}
+                        alt={img.title || 'Service image'}
+                        style={{ height: 150, objectFit: 'cover', width: '100%' }}
+                        fallback={PLACEHOLDER_IMAGE}
+                        preview={{
+                          mask: t('services.imageGallery.viewImage'),
+                        }}
+                      />
+                      {img.isPrimary && (
+                        <Tag
+                          icon={<StarFilled />}
+                          color="gold"
+                          style={{
+                            position: 'absolute',
+                            top: 8,
+                            left: 8,
+                          }}
+                        >
+                          {t('services.imageGallery.primaryImage')}
+                        </Tag>
+                      )}
+                    </div>
+                  }
+                  styles={{ body: { padding: 12 } }}
+                  actions={[
+                    <Tooltip title={img.isPrimary ? t('services.imageGallery.alreadyPrimary') : t('services.imageGallery.setAsPrimary')} key="primary">
+                      <Button
+                        type="text"
+                        size="small"
+                        icon={img.isPrimary ? <StarFilled style={{ color: '#faad14' }} /> : <StarOutlined />}
+                        onClick={() => !img.isPrimary && handleSetPrimary(img.id)}
+                        disabled={img.isPrimary || setPrimaryMutation.isPending}
+                      />
+                    </Tooltip>,
+                    <Popconfirm
+                      key="delete"
+                      title={t('services.imageGallery.confirmDelete')}
+                      description={t('services.imageGallery.confirmDeleteDesc')}
+                      onConfirm={() => handleDeleteImage(img.id)}
+                      okText={t('common.delete')}
+                      cancelText={t('common.cancel')}
+                      okButtonProps={{ danger: true }}
+                    >
+                      <Button
+                        type="text"
+                        size="small"
+                        danger
+                        icon={<DeleteOutlined />}
+                        loading={deleteImageMutation.isPending}
+                      />
+                    </Popconfirm>,
+                  ]}
+                >
+                  <Text ellipsis style={{ fontSize: 12 }}>
+                    {img.title || t('services.imageGallery.noTitle')}
+                  </Text>
+                </Card>
+              </Col>
+            ))}
+          </Row>
+        )}
+      </Drawer>
+
+      {/* Add Image Modal */}
+      <Modal
+        title={t('services.addImageModal.title')}
+        open={addImageModalOpen}
+        onCancel={handleCloseAddImageModal}
+        footer={null}
+        width={500}
+      >
+        <Form form={addImageForm} layout="vertical" onFinish={handleAddImage}>
+          <Form.Item
+            label={t('services.addImageModal.image')}
+            required
+            help={uploadedUrl ? t('services.addImageModal.uploadedSuccess') : t('services.addImageModal.dragDropHint')}
+          >
+            <Dragger
+              name="file"
+              accept="image/*"
+              maxCount={1}
+              fileList={uploadFileList}
+              customRequest={handleUpload}
+              onChange={handleUploadChange}
+              listType="picture"
+              showUploadList={{
+                showPreviewIcon: true,
+                showRemoveIcon: true,
+              }}
+            >
+              <p className="ant-upload-drag-icon">
+                <InboxOutlined />
+              </p>
+              <p className="ant-upload-text">{t('services.addImageModal.clickOrDrag')}</p>
+              <p className="ant-upload-hint">
+                {t('services.addImageModal.supportedFormats')}
+              </p>
+            </Dragger>
+          </Form.Item>
+
+          <Form.Item name="title" label={t('services.addImageModal.imageTitle')}>
+            <Input placeholder={t('services.addImageModal.imageTitlePlaceholder')} />
+          </Form.Item>
+
+          <Form.Item name="isPrimary" valuePropName="checked">
+            <Checkbox>{t('services.addImageModal.setAsPrimary')}</Checkbox>
+          </Form.Item>
+
+          <Form.Item style={{ marginBottom: 0, textAlign: 'right' }}>
+            <Space>
+              <Button onClick={handleCloseAddImageModal}>
+                {t('common.cancel')}
+              </Button>
+              <Button
+                type="primary"
+                htmlType="submit"
+                loading={addImageMutation.isPending}
+                disabled={!uploadedUrl}
+              >
+                {t('services.addImageModal.addImage')}
               </Button>
             </Space>
           </Form.Item>

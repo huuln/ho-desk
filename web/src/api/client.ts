@@ -56,7 +56,8 @@ apiClient.interceptors.response.use(
     const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
 
     // Handle 401 Unauthorized - try to refresh token
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    // Skip interceptor for refresh requests to prevent infinite loop
+    if (error.response?.status === 401 && !originalRequest._retry && !originalRequest.url?.includes('/auth/refresh')) {
       originalRequest._retry = true;
 
       try {
@@ -75,6 +76,7 @@ apiClient.interceptors.response.use(
       } catch {
         // Refresh failed, redirect to login
         window.location.href = '/login';
+        return Promise.reject(error);
       }
     }
 

@@ -8,6 +8,8 @@ export type EventType =
   | 'booking.checked_in'
   | 'booking.checked_out'
   | 'payment.completed'
+  | 'booking.linked'
+  | 'booking.unlinked'
   | 'heartbeat';
 
 export interface SSEEventData {
@@ -30,6 +32,8 @@ interface UseEventStreamOptions {
   onBookingCreated?: (data: SSEEventData) => void;
   onBookingUpdated?: (data: SSEEventData) => void;
   onPaymentCompleted?: (data: SSEEventData) => void;
+  onBookingLinked?: (data: SSEEventData) => void;
+  onBookingUnlinked?: (data: SSEEventData) => void;
   onAnyEvent?: (data: SSEEventData) => void;
   enabled?: boolean;
 }
@@ -62,6 +66,8 @@ export function useEventStream(options: UseEventStreamOptions) {
     onBookingCreated,
     onBookingUpdated,
     onPaymentCompleted,
+    onBookingLinked,
+    onBookingUnlinked,
     onAnyEvent,
     enabled = true,
   } = options;
@@ -156,6 +162,16 @@ export function useEventStream(options: UseEventStreamOptions) {
             onPaymentCompleted?.(data);
             break;
 
+          case 'booking.linked':
+            console.log('[SSE] Booking linked:', data.data?.booking_reference, data.data?.channel);
+            onBookingLinked?.(data);
+            break;
+
+          case 'booking.unlinked':
+            console.log('[SSE] Booking unlinked:', data.data?.booking_reference, data.data?.channel);
+            onBookingUnlinked?.(data);
+            break;
+
           case 'heartbeat':
             // Keep-alive signal, ignore
             break;
@@ -178,6 +194,8 @@ export function useEventStream(options: UseEventStreamOptions) {
       'booking.checkin',
       'booking.checkout',
       'payment.completed',
+      'booking.linked',
+      'booking.unlinked',
       'heartbeat',
     ];
 
@@ -217,7 +235,7 @@ export function useEventStream(options: UseEventStreamOptions) {
     };
 
     eventSourceRef.current = es;
-  }, [hotelId, enabled, onBookingCreated, onBookingUpdated, onPaymentCompleted, onAnyEvent]);
+  }, [hotelId, enabled, onBookingCreated, onBookingUpdated, onPaymentCompleted, onBookingLinked, onBookingUnlinked, onAnyEvent]);
 
   // Connect on mount and when dependencies change
   useEffect(() => {

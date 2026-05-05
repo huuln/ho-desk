@@ -21,7 +21,7 @@ interface EbotApiResponse<T> {
 }
 
 // Enums
-export type LeadStatus = 'active' | 'inactive' | 'converted' | 'lost';
+export type LeadStatus = 'new' | 'active' | 'inactive' | 'converted' | 'lost';
 export type LeadQuality = 'hot' | 'warm' | 'cold';
 
 // Chat Lead interface

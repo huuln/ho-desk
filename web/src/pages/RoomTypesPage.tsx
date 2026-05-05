@@ -191,8 +191,16 @@ const RoomTypesPage: React.FC = () => {
   };
 
   const handleSubmit = async (values: any) => {
+    // Convert Decimal fields: number→string, remove null/undefined
+    if (values.basePrice != null) values.basePrice = String(values.basePrice);
+    else delete values.basePrice;
+    if (values.areaSqm != null) values.areaSqm = String(values.areaSqm);
+    else delete values.areaSqm;
+
     if (editingRecord) {
-      updateMutation.mutate({ id: editingRecord.id, data: values });
+      // Strip fields not accepted by UpdateRoomTypeDto
+      const { ebotHotelId, ...updateData } = values;
+      updateMutation.mutate({ id: editingRecord.id, data: updateData });
     } else {
       createMutation.mutate(values);
     }
@@ -231,7 +239,8 @@ const RoomTypesPage: React.FC = () => {
       onProgress?.({ percent: 30 });
       const response = await uploadApi.uploadImage(file as File);
       onProgress?.({ percent: 100 });
-      setUploadedUrl(response.data.url);
+      // Store relative path: room-types/{roomTypeId}/{filename} (same pattern as services)
+      setUploadedUrl(`room-types/${selectedRoomType?.id}/${response.data.filename}`);
       onSuccess?.(response.data);
       message.success(t('roomTypes.uploadSuccess'));
     } catch (error: any) {
@@ -618,7 +627,7 @@ const RoomTypesPage: React.FC = () => {
           </Space>
         }
         placement="right"
-        width={600}
+        width={Math.min(600, window.innerWidth - 24)}
         open={imageDrawerOpen}
         onClose={handleCloseImageGallery}
         extra={
@@ -651,7 +660,7 @@ const RoomTypesPage: React.FC = () => {
         ) : (
           <Row gutter={[16, 16]}>
             {imagesData.data.map((img: RoomTypeImage) => (
-              <Col span={12} key={img.id}>
+              <Col xs={24} sm={12} key={img.id}>
                 <Card
                   hoverable
                   cover={

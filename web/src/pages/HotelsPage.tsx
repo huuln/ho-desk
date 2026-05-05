@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Table, Space, Button, Modal, Form, Input, Select, InputNumber, message, Popconfirm, Descriptions, Tag } from 'antd';
+import { Table, Space, Button, Modal, Form, Input, Select, InputNumber, Switch, Divider, message, Popconfirm, Descriptions, Tag } from 'antd';
 import { EditOutlined, DeleteOutlined, EyeOutlined } from '@ant-design/icons';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -94,10 +94,16 @@ const HotelsPage: React.FC = () => {
   };
 
   const handleSubmit = (values: Partial<Hotel>) => {
+    // Strip empty strings and nulls so backend @IsOptional() works correctly
+    // (class-validator @IsOptional only skips undefined, not "" or null)
+    const stripEmpty = (obj: Record<string, unknown>) =>
+      Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== '' && v !== null));
+
     if (editingHotel) {
-      updateMutation.mutate({ id: editingHotel.id, data: values });
+      const { hotelCode, sourcePmsId, ...updateData } = values;
+      updateMutation.mutate({ id: editingHotel.id, data: stripEmpty(updateData as Record<string, unknown>) as Partial<Hotel> });
     } else {
-      createMutation.mutate(values);
+      createMutation.mutate(stripEmpty(values as Record<string, unknown>) as Partial<Hotel>);
     }
   };
 
@@ -225,6 +231,14 @@ const HotelsPage: React.FC = () => {
             <Input placeholder="e.g., Grand Hotel Saigon" />
           </Form.Item>
 
+          <Form.Item
+            name="shortHotels"
+            label={t('hotels.shortHotels')}
+            rules={[{ required: true, message: t('validation.required') }]}
+          >
+            <Input placeholder="e.g., GHS" />
+          </Form.Item>
+
           <Form.Item name="address" label={t('hotels.address')}>
             <Input />
           </Form.Item>
@@ -276,6 +290,111 @@ const HotelsPage: React.FC = () => {
             />
           </Form.Item>
 
+          <Divider>{t('hotels.paymentSettings')}</Divider>
+
+          <Form.Item
+            name="autoPaymentRequest"
+            label={t('hotels.autoPaymentRequest')}
+            valuePropName="checked"
+            initialValue={false}
+          >
+            <Switch />
+          </Form.Item>
+
+          <Form.Item
+            name="autoPaymentMethod"
+            label={t('hotels.autoPaymentMethod')}
+            initialValue="vietqr"
+          >
+            <Select
+              options={[
+                { value: 'vietqr', label: 'VietQR (Bank Transfer)' },
+                { value: 'payoo', label: 'Payoo' },
+              ]}
+            />
+          </Form.Item>
+
+          <Form.Item
+            name="defaultDepositPercentage"
+            label={t('hotels.defaultDepositPercentage')}
+            initialValue={30}
+          >
+            <InputNumber min={0} max={100} addonAfter="%" style={{ width: '100%' }} />
+          </Form.Item>
+
+          <Form.Item
+            name="autoPaymentDelaySeconds"
+            label={t('hotels.autoPaymentDelaySeconds')}
+            initialValue={30}
+          >
+            <InputNumber min={0} max={3600} addonAfter={t('common.seconds')} style={{ width: '100%' }} />
+          </Form.Item>
+
+          <Divider>{t('hotels.autoCancelSettings')}</Divider>
+
+          <Form.Item
+            name="autoCancelUnpaidEnabled"
+            label={t('hotels.autoCancelUnpaidEnabled')}
+            valuePropName="checked"
+            initialValue={false}
+          >
+            <Switch />
+          </Form.Item>
+
+          <Form.Item
+            name="autoCancelTimeoutMinutes"
+            label={t('hotels.autoCancelTimeoutMinutes')}
+            initialValue={1440}
+          >
+            <InputNumber min={5} max={10080} step={5} addonAfter={t('common.minutes')} style={{ width: '100%' }} />
+          </Form.Item>
+
+          <Divider>{t('hotels.fnbSpaSettings')}</Divider>
+
+          <Form.Item
+            name="isFnbExternal"
+            label={t('hotels.isFnbExternal')}
+            valuePropName="checked"
+            initialValue={false}
+          >
+            <Switch />
+          </Form.Item>
+
+          <Form.Item
+            noStyle
+            shouldUpdate={(prev, cur) => prev.isFnbExternal !== cur.isFnbExternal}
+          >
+            {({ getFieldValue }) =>
+              getFieldValue('isFnbExternal') ? (
+                <Form.Item name="fnbOrderUrl" label={t('hotels.fnbOrderUrl')}>
+                  <Input placeholder="https://..." style={{ width: '100%' }} />
+                </Form.Item>
+              ) : null
+            }
+          </Form.Item>
+
+          <Form.Item
+            name="isSpaExternal"
+            label={t('hotels.isSpaExternal')}
+            valuePropName="checked"
+            initialValue={false}
+          >
+            <Switch />
+          </Form.Item>
+
+          <Form.Item
+            noStyle
+            shouldUpdate={(prev, cur) => prev.isSpaExternal !== cur.isSpaExternal}
+          >
+            {({ getFieldValue }) =>
+              getFieldValue('isSpaExternal') ? (
+                <Form.Item name="spaOrderUrl" label={t('hotels.spaOrderUrl')}>
+                  <Input placeholder="https://..." style={{ width: '100%' }} />
+                </Form.Item>
+              ) : null
+            }
+          </Form.Item>
+
           <Form.Item style={{ marginBottom: 0, textAlign: 'right' }}>
             <Space>
               <Button onClick={handleCloseModal}>{t('common.cancel')}</Button>
@@ -319,6 +438,7 @@ const HotelsPage: React.FC = () => {
           <Descriptions column={2} bordered size="small">
             <Descriptions.Item label={t('hotels.hotelCode')}>{selectedHotel.hotelCode}</Descriptions.Item>
             <Descriptions.Item label={t('hotels.hotelName')}>{selectedHotel.hotelName}</Descriptions.Item>
+            <Descriptions.Item label={t('hotels.shortHotels')}>{selectedHotel.shortHotels || '-'}</Descriptions.Item>
             <Descriptions.Item label={t('hotels.city')}>{selectedHotel.city || '-'}</Descriptions.Item>
             <Descriptions.Item label={t('hotels.country')}>{selectedHotel.country || '-'}</Descriptions.Item>
             <Descriptions.Item label={t('hotels.address')} span={2}>{selectedHotel.address || '-'}</Descriptions.Item>
@@ -344,6 +464,44 @@ const HotelsPage: React.FC = () => {
             <Descriptions.Item label={t('hotels.sourceHotelId')}>{selectedHotel.sourceHotelId || '-'}</Descriptions.Item>
             <Descriptions.Item label={t('common.description')} span={2}>
               {selectedHotel.description || '-'}
+            </Descriptions.Item>
+            <Descriptions.Item label={t('hotels.autoPaymentRequest')}>
+              <Tag color={selectedHotel.autoPaymentRequest ? 'green' : 'default'}>
+                {selectedHotel.autoPaymentRequest ? t('common.active') : t('common.inactive')}
+              </Tag>
+            </Descriptions.Item>
+            <Descriptions.Item label={t('hotels.autoPaymentMethod')}>
+              {(selectedHotel.autoPaymentMethod || 'vietqr').toUpperCase()}
+            </Descriptions.Item>
+            <Descriptions.Item label={t('hotels.defaultDepositPercentage')}>
+              {selectedHotel.defaultDepositPercentage ?? 30}%
+            </Descriptions.Item>
+            <Descriptions.Item label={t('hotels.autoPaymentDelaySeconds')}>
+              {selectedHotel.autoPaymentDelaySeconds ?? 30}s
+            </Descriptions.Item>
+            <Descriptions.Item label={t('hotels.autoCancelUnpaidEnabled')}>
+              <Tag color={selectedHotel.autoCancelUnpaidEnabled ? 'orange' : 'default'}>
+                {selectedHotel.autoCancelUnpaidEnabled ? t('common.active') : t('common.inactive')}
+              </Tag>
+            </Descriptions.Item>
+            <Descriptions.Item label={t('hotels.autoCancelTimeoutMinutes')}>
+              {selectedHotel.autoCancelTimeoutMinutes ?? 1440} {t('common.minutes')}
+            </Descriptions.Item>
+            <Descriptions.Item label={t('hotels.isFnbExternal')}>
+              <Tag color={selectedHotel.isFnbExternal ? 'blue' : 'default'}>
+                {selectedHotel.isFnbExternal ? t('hotels.fnbExternal') : t('hotels.fnbInternal')}
+              </Tag>
+              {selectedHotel.isFnbExternal && selectedHotel.fnbOrderUrl && (
+                <a href={selectedHotel.fnbOrderUrl} target="_blank" rel="noopener noreferrer" style={{ marginLeft: 8 }}>{selectedHotel.fnbOrderUrl}</a>
+              )}
+            </Descriptions.Item>
+            <Descriptions.Item label={t('hotels.isSpaExternal')}>
+              <Tag color={selectedHotel.isSpaExternal ? 'blue' : 'default'}>
+                {selectedHotel.isSpaExternal ? t('hotels.fnbExternal') : t('hotels.fnbInternal')}
+              </Tag>
+              {selectedHotel.isSpaExternal && selectedHotel.spaOrderUrl && (
+                <a href={selectedHotel.spaOrderUrl} target="_blank" rel="noopener noreferrer" style={{ marginLeft: 8 }}>{selectedHotel.spaOrderUrl}</a>
+              )}
             </Descriptions.Item>
           </Descriptions>
         )}

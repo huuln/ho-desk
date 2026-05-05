@@ -1,5 +1,6 @@
 import apiClient from './client';
-import { Booking, BookingService, BookingServicesSummary, BookingRoom, BookingRoomsSummary, BookingPayment, BookingPaymentsSummary } from '../types';
+import axios from 'axios';
+import { Booking, BookingService, BookingServicesSummary, BookingRoom, BookingRoomsSummary, BookingPayment, BookingPaymentsSummary, SpecialRequest, HousekeepingRequest, BillIssue } from '../types';
 
 // eBot API Response format
 interface EbotApiResponse<T> {
@@ -99,6 +100,39 @@ export interface PaymentCompletedPayload {
   };
 }
 
+export interface PaymentRequestPayload {
+  data: {
+    amount: number;
+    paymentType?: 'deposit' | 'final' | 'payment';
+    notes?: string;
+    expiresAt?: string;
+  };
+}
+
+export interface PayooPaymentPayload {
+  data: {
+    returnType: '' | 'QR_CODE';
+    amount: number;
+    description?: string;
+    customerAddress?: string;
+    paymentGroup?: string;
+    notes?: string;
+  };
+}
+
+export interface PayooPaymentResponse {
+  success: boolean;
+  mode: 'LINK' | 'QR';
+  qr_enabled: number;
+  payUrl: string;
+  returnUrl: string;
+  orderId: number | string;
+  amount: number;
+  notes: string;
+  qr_code?: string;
+  qr_code_url?: string;
+}
+
 // Service management payloads
 export interface AddBookingServicePayload {
   service_id: number | string;
@@ -158,13 +192,41 @@ export const bookingsApi = {
     };
   },
 
+  async getByCustomer(customerId: number, hotelId?: number): Promise<{ data: { items: Booking[]; total: number } }> {
+    return bookingsApi.list({
+      ebotCustomerId: customerId,
+      ...(hotelId ? { ebotHotelId: hotelId } : {}),
+      limit: 50,
+      sortBy: 'checkInDate',
+      sortOrder: 'desc',
+    });
+  },
+
   async get(id: number): Promise<{ data: Booking }> {
     const response = await apiClient.get<EbotApiResponse<Booking>>(`/bookings/${id}`);
     return { data: response.data.data };
   },
 
+  async updateInfo(id: number, data: {
+    specialRequests?: string;
+    internalNotes?: string;
+    checkInDate?: string;
+    checkOutDate?: string;
+  }): Promise<{ data: Booking }> {
+    const response = await apiClient.patch<EbotApiResponse<Booking>>(`/bookings/${id}`, { data });
+    return { data: response.data.data };
+  },
+
   async cancel(id: number, payload: CancelPayload): Promise<{ data: Booking }> {
     const response = await apiClient.post<EbotApiResponse<Booking>>(`/bookings/${id}/cancel`, payload);
+    return { data: response.data.data };
+  },
+
+  async cancelByReference(bookingReference: string, reason: string): Promise<{ data: Booking }> {
+    const response = await apiClient.post<EbotApiResponse<Booking>>('/bookings/cancel-by-reference', {
+      booking_reference: bookingReference,
+      reason,
+    });
     return { data: response.data.data };
   },
 
@@ -180,6 +242,21 @@ export const bookingsApi = {
 
   async paymentCompleted(id: number, payload: PaymentCompletedPayload): Promise<{ data: Booking }> {
     const response = await apiClient.post<EbotApiResponse<Booking>>(`/bookings/${id}/payment-completed`, payload);
+    return { data: response.data.data };
+  },
+
+  async paymentRequest(id: number, payload: PaymentRequestPayload): Promise<{ data: any }> {
+    const response = await apiClient.post<EbotApiResponse<any>>(`/bookings/${id}/payment-request`, payload);
+    return { data: response.data.data };
+  },
+
+  async payooPayment(id: number, payload: PayooPaymentPayload): Promise<{ data: PayooPaymentResponse }> {
+    const response = await apiClient.post<EbotApiResponse<PayooPaymentResponse>>(`/bookings/${id}/payoo-payment`, payload);
+    return { data: response.data.data };
+  },
+
+  async retryAutoPayment(id: number): Promise<{ data: Booking }> {
+    const response = await apiClient.post<EbotApiResponse<Booking>>(`/bookings/${id}/retry-auto-payment`);
     return { data: response.data.data };
   },
 
@@ -239,6 +316,21 @@ export const bookingsApi = {
     return { data: response.data.data };
   },
 
+  async getSpecialRequests(bookingId: number): Promise<{ data: SpecialRequest[] }> {
+    const response = await apiClient.get<EbotApiResponse<SpecialRequest[]>>(`/bookings/${bookingId}/special-requests`);
+    return { data: response.data.data || [] };
+  },
+
+  async getHousekeepingRequests(bookingId: number): Promise<{ data: HousekeepingRequest[] }> {
+    const response = await apiClient.get<EbotApiResponse<HousekeepingRequest[]>>(`/bookings/${bookingId}/housekeeping-requests`);
+    return { data: response.data.data || [] };
+  },
+
+  async getBillIssues(bookingId: number): Promise<{ data: BillIssue[] }> {
+    const response = await apiClient.get<EbotApiResponse<BillIssue[]>>(`/bookings/${bookingId}/bill-issues`);
+    return { data: response.data.data || [] };
+  },
+
   /**
    * Get list of soft-deleted bookings (syncStatus = 'deleted_on_pms')
    */
@@ -283,5 +375,45 @@ export const bookingsApi = {
   async restore(id: number): Promise<{ data: Booking }> {
     const response = await apiClient.post<EbotApiResponse<Booking>>(`/bookings/${id}/restore`);
     return { data: response.data.data };
+  },
+
+  /**
+   * Permanently delete a booking (only checked_out or cancelled)
+   */
+  async delete(id: number): Promise<void> {
+    await apiClient.delete(`/bookings/${id}`);
+  },
+
+  // === Linked Channels ===
+
+  async getCustomerChannels(customerId: number) {
+    const response = await apiClient.get(`/customers/${customerId}/channels`);
+    return response.data;
+  },
+
+  async linkBooking(payload: {
+    platform_user_id: string;
+    channel: string;
+    booking_reference: string;
+  }) {
+    const ebotUrl = import.meta.env.VITE_EBOT_URL || 'http://10.8.1.159:8000';
+    const response = await axios.post(`${ebotUrl}/api/v1/chatbot/proxy`, {
+      platform_user_id: payload.platform_user_id,
+      channel: payload.channel,
+      intent: 'link_booking',
+      data: { booking_reference: payload.booking_reference },
+    });
+    return response.data;
+  },
+
+  async unlinkBooking(payload: { platform_user_id: string; channel: string }) {
+    const ebotUrl = import.meta.env.VITE_EBOT_URL || 'http://10.8.1.159:8000';
+    const response = await axios.post(`${ebotUrl}/api/v1/chatbot/proxy`, {
+      platform_user_id: payload.platform_user_id,
+      channel: payload.channel,
+      intent: 'unlink_booking',
+      data: {},
+    });
+    return response.data;
   },
 };
